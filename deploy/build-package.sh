@@ -57,7 +57,9 @@ fi
 # 4) 打包
 mkdir -p "$OUT_DIR"
 rm -f "$OUT_DIR/zcadmin-deploy.tar.gz"
-tar czf "$OUT_DIR/zcadmin-deploy.tar.gz" -C "$STAGE" .
+tar czf "$OUT_DIR/zcadmin-deploy.tar.gz" -C "$STAGE" \
+  --owner=0 --group=0 --mode='u+rwX,go+rX,go-w' \
+  dist server package.json data
 chmod +x "$OUT_DIR/deploy-zcadmin.sh" 2>/dev/null || true
 
 echo "[+] 生成 $OUT_DIR/zcadmin-deploy.tar.gz ($(du -h "$OUT_DIR/zcadmin-deploy.tar.gz" | cut -f1))"

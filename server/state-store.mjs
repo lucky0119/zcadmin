@@ -11,6 +11,7 @@ export const defaultState = () => ({
   loanLogs: [],
   softwareAssets: [],
   virtualAssets: [],
+  keyboardMouseRecords: [],
   users: [],
   loanRequests: [],
   displayPreferences: { theme: 'light', density: 'comfortable' },

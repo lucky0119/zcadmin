@@ -16,6 +16,7 @@ import RequestLoanModal from './home/modals/RequestLoanModal.vue'
 import SettingsView from './SettingsView.vue'
 import SoftwareAssetsView from './SoftwareAssetsView.vue'
 import VirtualAssetsView from './VirtualAssetsView.vue'
+import KeyboardMouseSection from './home/sections/KeyboardMouseSection.vue'
 
 // 集中式工作台：所有首页板块共享的数据与操作（详见 ./home/workspace.ts）
 const ws = reactive(createAssetWorkspace())
@@ -48,6 +49,7 @@ onMounted(ws.loadData)
           </a-sub-menu>
 
           <a-menu-item key="loans">领用归还</a-menu-item>
+          <a-menu-item key="keyboardMouse">键鼠登记</a-menu-item>
           <a-menu-item key="repairs">维修记录</a-menu-item>
           <a-menu-item key="categories">分类管理</a-menu-item>
           <a-menu-item key="reports">数据报表</a-menu-item>
@@ -110,6 +112,8 @@ onMounted(ws.loadData)
         />
 
         <LoansSection v-else-if="ws.activeSection === 'loans'" />
+
+        <KeyboardMouseSection v-else-if="ws.activeSection === 'keyboardMouse'" />
 
         <CategoriesSection v-else-if="ws.activeSection === 'categories'" />
 

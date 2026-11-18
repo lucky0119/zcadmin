@@ -18,11 +18,13 @@ import {
 } from './state-store.mjs'
 import {
   isAsset,
+  isKeyboardMouseRecord,
   isLendableAsset,
   isValidDateOnly,
   localDateKey,
   validAssets,
   validDisplayPreferences,
+  validKeyboardMouseRecords,
   validLogs,
   validSitePreferences,
   validSoftwareAssets,
@@ -83,9 +85,14 @@ async function handleLogin(request, response) {
       return
     }
     const token = createSession(username, role)
-    sendJson(response, 200, { authenticated: true, role, username }, {
-      'Set-Cookie': sessionCookieHeader(token, request),
-    })
+    sendJson(
+      response,
+      200,
+      { authenticated: true, role, username },
+      {
+        'Set-Cookie': sessionCookieHeader(token, request),
+      },
+    )
   } catch (error) {
     sendJson(response, error.statusCode || 400, { error: error.message })
   }
@@ -103,9 +110,14 @@ function handleSessionStatus(request, response) {
 function handleLogout(request, response) {
   const token = parseCookies(request.headers.cookie)[config.sessionCookie]
   destroySession(token)
-  sendJson(response, 200, { authenticated: false }, {
-    'Set-Cookie': `${config.sessionCookie}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0`,
-  })
+  sendJson(
+    response,
+    200,
+    { authenticated: false },
+    {
+      'Set-Cookie': `${config.sessionCookie}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0`,
+    },
+  )
 }
 
 // ---- 需要登录的 API（普通用户可访问） ----
@@ -281,6 +293,9 @@ async function handleStateGet(response) {
     ...state,
     softwareAssets: Array.isArray(state.softwareAssets) ? state.softwareAssets : [],
     virtualAssets: Array.isArray(state.virtualAssets) ? state.virtualAssets : [],
+    keyboardMouseRecords: Array.isArray(state.keyboardMouseRecords)
+      ? state.keyboardMouseRecords
+      : [],
     initialized: current.initialized,
   })
 }
@@ -296,7 +311,9 @@ async function handleStateInitialize(request, response) {
       !validDisplayPreferences(body.displayPreferences) ||
       !validSitePreferences(body.sitePreferences) ||
       (body.softwareAssets !== undefined && !validSoftwareAssets(body.softwareAssets)) ||
-      (body.virtualAssets !== undefined && !validVirtualAssets(body.virtualAssets))
+      (body.virtualAssets !== undefined && !validVirtualAssets(body.virtualAssets)) ||
+      (body.keyboardMouseRecords !== undefined &&
+        !validKeyboardMouseRecords(body.keyboardMouseRecords))
     ) {
       sendJson(response, 400, { error: '初始化数据格式无效' })
       return
@@ -307,6 +324,7 @@ async function handleStateInitialize(request, response) {
       loanLogs: body.loanLogs,
       softwareAssets: body.softwareAssets ?? [],
       virtualAssets: body.virtualAssets ?? [],
+      keyboardMouseRecords: body.keyboardMouseRecords ?? [],
       displayPreferences: body.displayPreferences,
       sitePreferences: body.sitePreferences,
       assetColumnPreferences: isRecord(body.assetColumnPreferences)
@@ -511,6 +529,32 @@ async function handleVirtualAssetDelete(id, response) {
   sendJson(response, 200, virtualAssets)
 }
 
+async function handleKeyboardMouseUpsert(request, response) {
+  const body = await readJson(request)
+  if (!isKeyboardMouseRecord(body)) {
+    sendJson(response, 400, {
+      error: '键鼠登记数据格式无效：请检查姓名、鼠标款式、键盘型号与电脑类型',
+    })
+    return
+  }
+  const records = await mutateState((draft) => {
+    if (!Array.isArray(draft.keyboardMouseRecords)) draft.keyboardMouseRecords = []
+    const index = draft.keyboardMouseRecords.findIndex((item) => item.id === body.id)
+    if (index < 0) draft.keyboardMouseRecords.unshift(body)
+    else draft.keyboardMouseRecords[index] = body
+    return draft.keyboardMouseRecords
+  })
+  sendJson(response, 200, records)
+}
+
+async function handleKeyboardMouseDelete(id, response) {
+  const records = await mutateState((draft) => {
+    draft.keyboardMouseRecords = (draft.keyboardMouseRecords ?? []).filter((item) => item.id !== id)
+    return draft.keyboardMouseRecords
+  })
+  sendJson(response, 200, records)
+}
+
 async function handleSnapshot(request, response) {
   const body = await readJson(request)
   if (!isRecord(body) || !validAssets(body.assets) || !validLogs(body.loanLogs)) {
@@ -525,11 +569,20 @@ async function handleSnapshot(request, response) {
     sendJson(response, 400, { error: '备份数据中的虚拟资产格式无效' })
     return
   }
+  if (
+    body.keyboardMouseRecords !== undefined &&
+    !validKeyboardMouseRecords(body.keyboardMouseRecords)
+  ) {
+    sendJson(response, 400, { error: '备份数据中的键鼠登记格式无效' })
+    return
+  }
   const next = await mutateState((draft) => {
     draft.assets = body.assets
     draft.loanLogs = body.loanLogs
     if (body.softwareAssets !== undefined) draft.softwareAssets = body.softwareAssets
     if (body.virtualAssets !== undefined) draft.virtualAssets = body.virtualAssets
+    if (body.keyboardMouseRecords !== undefined)
+      draft.keyboardMouseRecords = body.keyboardMouseRecords
     return draft
   })
   sendJson(response, 200, next)
@@ -541,6 +594,7 @@ async function handleReset(response) {
     draft.loanLogs = []
     draft.softwareAssets = []
     draft.virtualAssets = []
+    draft.keyboardMouseRecords = []
     return draft.assets
   })
   sendJson(response, 200, next)
@@ -557,7 +611,8 @@ async function handleApiRequest(request, response) {
   if (pathname === '/api/public/site-preferences' && method === 'GET')
     return handlePublicSitePreferences(response)
   if (pathname === '/api/auth/login' && method === 'POST') return handleLogin(request, response)
-  if (pathname === '/api/auth/session' && method === 'GET') return handleSessionStatus(request, response)
+  if (pathname === '/api/auth/session' && method === 'GET')
+    return handleSessionStatus(request, response)
   if (pathname === '/api/auth/logout' && method === 'POST') return handleLogout(request, response)
 
   if (!pathname.startsWith('/api/')) return false
@@ -644,7 +699,8 @@ async function handleApiRequest(request, response) {
       }
       return await handleStatePatch(request, response)
     }
-    if (pathname === '/api/assets' && method === 'POST') return await handleAssetUpsert(request, response)
+    if (pathname === '/api/assets' && method === 'POST')
+      return await handleAssetUpsert(request, response)
     const assetDelete = pathname.match(/^\/api\/assets\/([^/]+)$/)
     if (assetDelete && method === 'DELETE')
       return await handleAssetDelete(decodeURIComponent(assetDelete[1]), response)
@@ -660,6 +716,11 @@ async function handleApiRequest(request, response) {
     const virtualDelete = pathname.match(/^\/api\/virtual-assets\/([^/]+)$/)
     if (virtualDelete && method === 'DELETE')
       return await handleVirtualAssetDelete(decodeURIComponent(virtualDelete[1]), response)
+    if (pathname === '/api/keyboard-mouse' && method === 'POST')
+      return await handleKeyboardMouseUpsert(request, response)
+    const keyboardMouseDelete = pathname.match(/^\/api\/keyboard-mouse\/([^/]+)$/)
+    if (keyboardMouseDelete && method === 'DELETE')
+      return await handleKeyboardMouseDelete(decodeURIComponent(keyboardMouseDelete[1]), response)
     if (pathname === '/api/snapshot' && method === 'PUT') {
       if (!isAdmin) {
         sendJson(response, 403, { error: '仅系统管理员可导入备份' })
@@ -692,8 +753,7 @@ export function createAppServer() {
   return createServer(async (request, response) => {
     try {
       // handleApiRequest 命中 /api 路径即视为已处理；各 handler 自己负责写出响应。
-      const isApi = (request.url || '/').startsWith('/api/') ||
-        (request.url || '') === '/api'
+      const isApi = (request.url || '/').startsWith('/api/') || (request.url || '') === '/api'
       if (isApi) {
         await handleApiRequest(request, response)
         return

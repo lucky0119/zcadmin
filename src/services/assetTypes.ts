@@ -127,3 +127,26 @@ export interface VirtualAsset {
   /** 备注 */
   notes?: string
 }
+
+export type MouseType = '人体工学款' | '常规无线款' | '不需要无线鼠标'
+export type ComputerType = '台式' | '笔记本'
+
+/** 键鼠登记记录 */
+export interface KeyboardMouseRecord {
+  /** 记录编号（前端生成，作为主键） */
+  id: string
+  /** 姓名 */
+  name: string
+  /** 无线鼠标款式 */
+  mouseType: MouseType
+  /** 是否领用无线键盘 */
+  keyboardRequested: boolean
+  /** 无线键盘型号（未领用时为空字符串） */
+  keyboardModel: string
+  /** 电脑类型 */
+  computerType: ComputerType
+  /** 备注 */
+  notes?: string
+  /** 登记时间（ISO 字符串，服务端/前端生成） */
+  registeredAt?: string
+}

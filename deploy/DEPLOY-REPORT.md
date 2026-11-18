@@ -2,7 +2,8 @@
 
 ## 站点状态
 
-**https://www.onebai.cn** — 已上线，HTTPS 正常。
+**https://www.onebai.cn** — zcadmin 后台，HTTPS 正常。
+**https://onebai.cn** — 独立静态站点「今天中午吃什么」，HTTPS 正常。
 
 | 检查项 | 结果 |
 |---|---|
@@ -12,8 +13,8 @@
 | `POST /api/auth/login` | 200，返回 `{"authenticated":true,"role":"admin"}` |
 | 登录后 `GET /api/state` | 200，返回 11 条资产数据 |
 | HTTP → HTTPS | 308 永久跳转 |
-| 裸域 `onebai.cn` | 200 |
-| 证书 | `CN=www.onebai.cn`，Let's Encrypt，有效期至 2027-02-11 |
+| 裸域 `onebai.cn` | 200，独立静态站点（`/var/www/lunch`），不经过 Node；2026-11-18 由反代拆出 |
+| 证书 | `CN=onebai.cn` 与 `CN=www.onebai.cn` 两张单域证书，Let's Encrypt，有效期至 2027-02-11 |
 | 服务自愈 | kill -9 后 6 秒自动拉起，PID 23838 → 29608，健康检查正常 |
 | 开机自启 | `zcadmin.service`、`caddy.service` 均 enabled |
 

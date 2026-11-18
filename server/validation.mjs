@@ -146,6 +146,33 @@ export function validVirtualAssets(value) {
   )
 }
 
+export function validKeyboardMouseRecords(value) {
+  return (
+    Array.isArray(value) &&
+    value.every(isKeyboardMouseRecord) &&
+    new Set(value.map((item) => item.id)).size === value.length
+  )
+}
+
+export function isKeyboardMouseRecord(value) {
+  return (
+    isRecord(value) &&
+    typeof value.id === 'string' &&
+    value.id.length > 0 &&
+    value.id.length <= 100 &&
+    typeof value.name === 'string' &&
+    value.name.trim().length > 0 &&
+    value.name.length <= 30 &&
+    ['人体工学款', '常规无线款', '不需要无线鼠标'].includes(value.mouseType) &&
+    typeof value.keyboardRequested === 'boolean' &&
+    typeof value.keyboardModel === 'string' &&
+    value.keyboardModel.length <= 100 &&
+    ['台式', '笔记本'].includes(value.computerType) &&
+    (value.notes === undefined || typeof value.notes === 'string') &&
+    (value.registeredAt === undefined || typeof value.registeredAt === 'string')
+  )
+}
+
 export function validSitePreferences(value) {
   return (
     isRecord(value) &&

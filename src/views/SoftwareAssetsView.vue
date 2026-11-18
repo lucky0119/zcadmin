@@ -126,20 +126,6 @@ const filteredRows = computed(() => {
   })
 })
 
-const summary = computed(() => {
-  const scoped = filteredRows.value
-  const total = scoped.reduce((sum, row) => sum + row.licenseTotal, 0)
-  const used = scoped.reduce((sum, row) => sum + row.licenseUsed, 0)
-  return {
-    total,
-    used,
-    percent: total ? Math.round((used / total) * 100) : 0,
-    expiring: scoped.filter((row) => row.status === '即将到期').length,
-    expired: scoped.filter((row) => row.status === '过期停用').length,
-    value: scoped.reduce((sum, row) => sum + (row.price ?? 0), 0),
-  }
-})
-
 function formatCurrency(value: number | undefined) {
   return new Intl.NumberFormat('zh-CN', {
     style: 'currency',

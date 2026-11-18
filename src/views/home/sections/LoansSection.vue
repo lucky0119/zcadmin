@@ -1,18 +1,110 @@
 <script setup lang="ts">
+import { computed, h, ref, watch } from 'vue'
 import {
+  CheckCircleOutlined,
+  CloseCircleOutlined,
+  ColumnWidthOutlined,
+  PauseCircleOutlined,
+  QuestionCircleOutlined,
+  ToolOutlined,
+} from '@ant-design/icons-vue'
+import { Tag, type TableColumnsType } from 'ant-design-vue'
+import {
+  conditionLabel,
+  conditionTagColor,
   formatDateTime,
-  loanColumns,
   logColumns,
   requestColumns,
   requestStatusColor,
   userLoanColumns,
   userRequestColumns,
 } from '../helpers'
-import { normalizeStatus } from '../../../services/assetDashboard'
-import { isAssetLendable } from '../../../services/assetDashboard'
+import type { Asset } from '../../../services/assetApi'
+import { isAssetLendable, normalizeStatus } from '../../../services/assetDashboard'
 import { useWorkspace } from '../useWorkspace'
 
 const ws = useWorkspace()
+
+/** 领用台账可选列：设备型号默认显示，其余按需勾选 */
+const loanOptionalColumns = [
+  { key: 'brandModel', label: '设备型号', width: 170 },
+  { key: 'category', label: '资产类别', width: 105 },
+  { key: 'department', label: '使用部门', width: 105 },
+  { key: 'location', label: '存放位置', width: 150 },
+  { key: 'notes', label: '备注', width: 150 },
+] as const
+
+const LOAN_EXTRA_STORAGE_KEY = 'zcadmin-loan-extra-columns'
+
+function readStoredLoanExtras(): string[] {
+  try {
+    const parsed: unknown = JSON.parse(localStorage.getItem(LOAN_EXTRA_STORAGE_KEY) ?? 'null')
+    if (!Array.isArray(parsed)) return ['brandModel']
+    const valid = parsed.filter(
+      (item): item is string =>
+        typeof item === 'string' && loanOptionalColumns.some((column) => column.key === item),
+    )
+    return valid.length ? valid : ['brandModel']
+  } catch {
+    return ['brandModel']
+  }
+}
+
+const loanExtraColumns = ref<string[]>(readStoredLoanExtras())
+
+watch(loanExtraColumns, (value) => {
+  try {
+    localStorage.setItem(LOAN_EXTRA_STORAGE_KEY, JSON.stringify(value))
+  } catch {
+    /* localStorage 不可用时忽略 */
+  }
+})
+
+/** 资产状况 Tag 图标，与 conditionTagColor 配色一一对应。 */
+const conditionIcons: Record<string, typeof CheckCircleOutlined> = {
+  green: CheckCircleOutlined,
+  orange: ToolOutlined,
+  red: CloseCircleOutlined,
+  gold: PauseCircleOutlined,
+  default: QuestionCircleOutlined,
+}
+
+const visibleLoanColumns = computed<TableColumnsType<Asset>>(() => {
+  const optional = loanOptionalColumns
+    .filter((column) => loanExtraColumns.value.includes(column.key))
+    .map((column) => ({
+      title: column.label,
+      dataIndex: column.key,
+      key: column.key,
+      width: column.width,
+    }))
+  return [
+    { title: '资产编号', dataIndex: 'id', key: 'id', width: 145 },
+    { title: '资产名称', dataIndex: 'name', key: 'name', width: 170 },
+    ...optional,
+    { title: '借用人', dataIndex: 'borrower', key: 'borrower', width: 110 },
+    { title: '领用日期', dataIndex: 'loanDate', key: 'loanDate', width: 115 },
+    { title: '预计归还', dataIndex: 'dueDate', key: 'dueDate', width: 115 },
+    {
+      title: '资产状况',
+      dataIndex: 'condition',
+      key: 'condition',
+      width: 110,
+      customRender: ({ text }) => {
+        const color = conditionTagColor(text as string | undefined)
+        const Icon = conditionIcons[color] ?? QuestionCircleOutlined
+        return h('span', { class: 'condition-tag-wrap' }, [
+          h(Tag, { color, bordered: true }, () => [
+            h(Icon),
+            h('span', { style: 'margin-left:6px' }, conditionLabel(text as string | undefined)),
+          ]),
+        ])
+      },
+    },
+    { title: '状态', key: 'loanStatus', width: 100 },
+    { title: '操作', key: 'actions', fixed: 'right', width: 150 },
+  ]
+})
 </script>
 
 <template>
@@ -46,9 +138,30 @@ const ws = useWorkspace()
             <a-select-option value="overdue">已逾期</a-select-option>
             <a-select-option value="repair">维修中</a-select-option>
           </a-select>
+          <a-popover trigger="click" placement="bottomRight">
+            <a-button
+              ><template #icon><ColumnWidthOutlined /></template>显示字段</a-button
+            >
+            <template #content>
+              <div class="loan-column-picker">
+                <a-checkbox-group v-model:value="loanExtraColumns" class="loan-column-options">
+                  <a-checkbox
+                    v-for="column in loanOptionalColumns"
+                    :key="column.key"
+                    :value="column.key"
+                    >{{ column.label }}</a-checkbox
+                  >
+                </a-checkbox-group>
+                <a-divider style="margin: 8px 0" />
+                <a-button size="small" block @click="loanExtraColumns = ['brandModel']"
+                  >恢复默认（仅设备型号）</a-button
+                >
+              </div>
+            </template>
+          </a-popover>
         </div>
         <a-table
-          :columns="loanColumns"
+          :columns="visibleLoanColumns"
           :data-source="ws.filteredLoanAssets"
           :loading="ws.loading"
           :pagination="{ pageSize: 10, showTotal: (total: number) => `共 ${total} 条` }"
@@ -56,19 +169,7 @@ const ws = useWorkspace()
           row-key="id"
         >
           <template #bodyCell="{ column, record }">
-            <template v-if="column.key === 'condition'"
-              ><a-tag
-                :color="
-                  record.condition === '维修中'
-                    ? 'orange'
-                    : record.condition === '已报废'
-                      ? 'default'
-                      : 'green'
-                "
-                >{{ record.condition || '良好' }}</a-tag
-              ></template
-            >
-            <template v-else-if="column.key === 'loanStatus'">
+            <template v-if="column.key === 'loanStatus'">
               <a-tag
                 v-if="record.borrower && !record.returned"
                 :color="ws.isOverdue(record) ? 'red' : 'blue'"

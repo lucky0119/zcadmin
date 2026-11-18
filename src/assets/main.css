@@ -1164,3 +1164,23 @@ select {
   font-size: 12px;
   color: #c7431f;
 }
+
+/* 领用台账字段显示选择器 */
+.loan-column-picker {
+  min-width: 168px;
+}
+
+.loan-column-options {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+/* 资产状况 Tag：图标与文字对齐，提升辨识度 */
+.condition-tag-wrap .ant-tag {
+  display: inline-flex;
+  align-items: center;
+  font-weight: 500;
+  line-height: 22px;
+  padding-inline: 8px;
+}

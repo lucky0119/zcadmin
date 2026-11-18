@@ -6,6 +6,7 @@ import {
   CloudUploadOutlined,
   DeleteOutlined,
   DesktopOutlined,
+  FileExcelOutlined,
   LogoutOutlined,
   SafetyCertificateOutlined,
   UserOutlined,
@@ -13,6 +14,7 @@ import {
 import { useRouter } from 'vue-router'
 import { authApi } from '../services/authApi'
 import { assetStorageApi } from '../services/assetApi'
+import { exportSnapshotXlsx, parseSnapshotFromXlsx } from '../services/xlsxBackup'
 import { userApi, type ManagedRole, type ManagedUser } from '../services/userApi'
 import {
   displayPreferences,
@@ -157,13 +159,57 @@ async function exportData() {
     link.remove()
     window.setTimeout(() => URL.revokeObjectURL(url), 1000)
     void message.success(
-      `已导出 ${snapshot.assets.length} 条资产与 ${snapshot.loanLogs.length} 条操作日志`,
+      `已导出 ${snapshot.assets.length} 条资产、${snapshot.loanLogs.length} 条日志与 ${
+        snapshot.keyboardMouseRecords?.length ?? 0
+      } 条键鼠登记`,
     )
   } catch (error) {
     void message.error(error instanceof Error ? error.message : '导出服务器数据失败')
   } finally {
     backupBusy.value = false
   }
+}
+
+async function exportDataXlsx() {
+  backupBusy.value = true
+  try {
+    const snapshot = await assetStorageApi.exportSnapshot()
+    exportSnapshotXlsx(snapshot)
+    void message.success(
+      `已导出 xlsx：资产 ${snapshot.assets.length}、软件 ${snapshot.softwareAssets.length}、虚拟资产 ${
+        snapshot.virtualAssets.length
+      }、键鼠 ${snapshot.keyboardMouseRecords?.length ?? 0}、日志 ${snapshot.loanLogs.length}`,
+    )
+  } catch (error) {
+    void message.error(error instanceof Error ? error.message : '导出 xlsx 失败')
+  } finally {
+    backupBusy.value = false
+  }
+}
+
+async function importDataXlsx(file: File) {
+  backupBusy.value = true
+  try {
+    const snapshot = parseSnapshotFromXlsx(await file.arrayBuffer())
+    if (!snapshot.assets.length && !snapshot.loanLogs.length) {
+      void message.warning('xlsx 中未解析到资产或日志数据，请使用系统导出的备份文件')
+      return false
+    }
+    const imported = await assetStorageApi.importSnapshot(snapshot)
+    emit('reload')
+    void message.success(
+      `已导入 xlsx：${imported.assets.length} 条资产、${imported.loanLogs.length} 条日志${
+        imported.keyboardMouseRecords?.length
+          ? `、${imported.keyboardMouseRecords.length} 条键鼠登记`
+          : ''
+      }`,
+    )
+  } catch (error) {
+    void message.error(error instanceof Error ? error.message : '导入 xlsx 失败')
+  } finally {
+    backupBusy.value = false
+  }
+  return false
 }
 
 async function importData(file: File) {
@@ -336,7 +382,11 @@ async function logout() {
           <a-space wrap class="settings-actions">
             <a-button type="primary" :loading="backupBusy" @click="exportData">
               <template #icon><CloudDownloadOutlined /></template>
-              导出备份
+              导出 JSON 备份
+            </a-button>
+            <a-button :loading="backupBusy" @click="exportDataXlsx">
+              <template #icon><FileExcelOutlined /></template>
+              导出 xlsx
             </a-button>
             <a-upload
               accept=".json,application/json"
@@ -344,10 +394,25 @@ async function logout() {
               :before-upload="importData"
               :disabled="backupBusy"
             >
-              <a-button :loading="backupBusy">
-                <template #icon><CloudUploadOutlined /></template>
-                导入备份
-              </a-button>
+              <a-tooltip title="导入 JSON 备份（完整替换当前数据）">
+                <a-button :loading="backupBusy">
+                  <template #icon><CloudUploadOutlined /></template>
+                  导入 JSON
+                </a-button>
+              </a-tooltip>
+            </a-upload>
+            <a-upload
+              accept=".xlsx,.xls"
+              :show-upload-list="false"
+              :before-upload="importDataXlsx"
+              :disabled="backupBusy"
+            >
+              <a-tooltip title="导入 xlsx 备份（完整替换当前数据）">
+                <a-button :loading="backupBusy">
+                  <template #icon><FileExcelOutlined /></template>
+                  导入 xlsx
+                </a-button>
+              </a-tooltip>
             </a-upload>
             <a-button danger :disabled="backupBusy" @click="confirmReset">
               <template #icon><DeleteOutlined /></template>

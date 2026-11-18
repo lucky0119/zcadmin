@@ -34,7 +34,21 @@ bash deploy/upload-and-deploy.sh --no-tls
 ```
 
 ## 部署后
-- 站点：`https://www.onebai.cn`
+- 后台：`https://www.onebai.cn`（反向代理到 Node 服务）
+- 午餐抽菜：`https://onebai.cn`（独立静态站点，不经过 zcadmin）
 - 服务：`systemctl status zcadmin` / `journalctl -u zcadmin -f`
 - 初始管理员密码：脚本末尾会打印（只打印一次），请立即改
 - 回滚：备份在服务器 `/var/backups/zcadmin/<时间戳>/`
+
+## 午餐抽菜站点
+- 源码：`lunch-site/`（纯静态，无依赖），服务器目录 `/var/www/lunch`
+- 用法：粘贴菜单 → 自动识别分类与菜品 → 选米饭（白米饭/杂粮饭）和楼层（37楼/38楼）→ 随机抽三道菜
+- 菜单、排除项、选项和历史记录都保存在浏览器 localStorage，每天贴上新菜单即自动覆盖
+- 重新部署静态文件：
+
+```bash
+tar czf - -C lunch-site . | ssh ubuntu@101.33.225.244 \
+  'sudo tar xzf - -C /var/www/lunch && sudo find /var/www/lunch -type f -exec chmod 644 {} +'
+```
+
+`deploy-zcadmin.sh` 生成 Caddy 配置时会自动保留 `onebai.cn` 的静态站点块（只要 `/var/www/lunch/index.html` 存在），不会把裸域重新指回后台。

@@ -103,20 +103,6 @@ const filteredRows = computed(() => {
   })
 })
 
-const summary = computed(() => ({
-  total: rows.value.length,
-  expiring: rows.value.filter((row) => row.status === '即将到期').length,
-  stopped: rows.value.filter((row) => row.status === '已停用').length,
-  reminder: rows.value.filter(isReminderDue).length,
-  yearlyCost: rows.value.reduce((sum, row) => sum + (row.price ?? 0), 0),
-  categoryRows: categories
-    .map((category) => ({
-      category,
-      count: rows.value.filter((row) => row.category === category).length,
-    }))
-    .filter((row) => row.count > 0),
-}))
-
 function isReminderDue(row: VirtualAsset) {
   if (!row.reminder?.enabled || row.status === '已停用') return false
   const days = daysUntil(row.expiryDate)

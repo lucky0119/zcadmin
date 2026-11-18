@@ -229,34 +229,66 @@ if [[ "$PROXY" == "caddy" ]]; then
   chown -R caddy:caddy /var/log/caddy 2>/dev/null || true
   [[ -f /etc/caddy/Caddyfile ]] && cp /etc/caddy/Caddyfile "$BACKUP_DIR/Caddyfile"
 
-  # HTTP-only 模式用于 --no-tls
-  if [[ "$ENABLE_TLS" == "yes" ]]; then
-    CADDY_SITE="${SERVER_NAME}"
-  else
-    CADDY_SITE=$(for d in ${SERVER_NAME//,/ }; do printf -- 'http://%s, ' "$d"; done)
-    CADDY_SITE="${CADDY_SITE%, }"
+  # 后台域名逐个生成独立站点块：复用已有单域证书，避免 Caddy 重新申请合并证书
+  # 裸域 onebai.cn 已独立为静态站点「今天中午吃什么」，由下方逻辑单独保留
+  CADDY_BLOCKS=""
+  for d in ${SERVER_NAME//,/ }; do
+    # 裸域已被独立静态站点占用，不能生成反代块
+    [[ "$d" == "onebai.cn" && -f /var/www/lunch/index.html ]] && continue
+    if [[ "$ENABLE_TLS" == "yes" ]]; then
+      site_addr="$d"
+    else
+      site_addr="http://$d"
+    fi
+    CADDY_BLOCKS+="${site_addr} {
+  encode gzip zstd
+  request_body {
+    max_size 12MB
+  }
+
+  @assets path /assets/*
+  header @assets Cache-Control \"public, max-age=2592000, immutable\"
+
+  reverse_proxy 127.0.0.1:${APP_PORT}
+
+  log {
+    output file /var/log/caddy/zcadmin.log {
+      roll_size 10mb
+      roll_keep 5
+    }
+  }
+}
+
+"
+  done
+
+  # 裸域独立站点：部署 zcadmin 时保留，不反代到后台
+  if [[ -f /var/www/lunch/index.html ]]; then
+    touch /var/log/caddy/lunch.log
+    chown caddy:caddy /var/log/caddy/lunch.log 2>/dev/null || true
+    chmod 0644 /var/log/caddy/lunch.log 2>/dev/null || true
+    CADDY_BLOCKS+="onebai.cn {
+  root * /var/www/lunch
+  file_server
+  encode gzip zstd
+
+  @static path /styles.css /app.js
+  header @static Cache-Control \"public, max-age=3600\"
+
+  log {
+    output file /var/log/caddy/lunch.log {
+      roll_size 10mb
+      roll_keep 5
+    }
+  }
+}
+
+"
   fi
 
   cat >/etc/caddy/Caddyfile <<EOF
 # zcadmin 反向代理 —— 由 deploy-zcadmin.sh 生成
-${CADDY_SITE} {
-	encode gzip zstd
-	request_body {
-		max_size 12MB
-	}
-
-	@assets path /assets/*
-	header @assets Cache-Control "public, max-age=2592000, immutable"
-
-	reverse_proxy 127.0.0.1:${APP_PORT}
-
-	log {
-		output file /var/log/caddy/zcadmin.log {
-			roll_size 10mb
-			roll_keep 5
-		}
-	}
-}
+${CADDY_BLOCKS}
 EOF
   if caddy validate --config /etc/caddy/Caddyfile >/dev/null 2>&1; then
     systemctl enable caddy >/dev/null 2>&1 || true

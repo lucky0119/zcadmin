@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>今天 · 时间管理</title>
+  <meta name="description" content="一个简洁的时间管理小工具：时钟、番茄钟、待办清单。">
+  <meta name="theme-color" content="#f7f8fc">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div class="page">
+    <header class="topbar">
+      <div class="brand"><span class="brand-mark"></span> 今天</div>
+      <div id="today" class="today"></div>
+    </header>
+
+    <main>
+      <section class="clock-card">
+        <div id="clock" class="clock">00:00:00</div>
+        <div id="greeting" class="greeting">你好</div>
+      </section>
+
+      <div class="grid">
+        <section class="card pomodoro">
+          <div class="card-head">
+            <h2>专注计时</h2>
+            <span id="pomodoroState" class="badge">待开始</span>
+          </div>
+          <div id="pomodoroTime" class="pomodoro-time">25:00</div>
+          <div class="mode-switch" id="modeSwitch" role="group" aria-label="计时模式">
+            <button type="button" data-mode="focus" class="active">专注 25′</button>
+            <button type="button" data-mode="short">短休 5′</button>
+            <button type="button" data-mode="long">长休 15′</button>
+          </div>
+          <div class="timer-actions">
+            <button id="timerToggle" class="btn btn-primary" type="button">开始</button>
+            <button id="timerReset" class="btn btn-ghost" type="button">重置</button>
+          </div>
+          <div class="progress"><div id="progressBar" class="progress-bar"></div></div>
+        </section>
+
+        <section class="card todo">
+          <div class="card-head">
+            <h2>待办清单</h2>
+            <span id="todoStat" class="badge">0 / 0</span>
+          </div>
+          <form id="todoForm" class="todo-form" autocomplete="off">
+            <input id="todoInput" type="text" maxlength="60" placeholder="写下一件事，回车添加" aria-label="新待办">
+            <button class="btn btn-add" type="submit">添加</button>
+          </form>
+          <ul id="todoList" class="todo-list"></ul>
+          <button id="clearDone" class="link-btn" type="button">清除已完成</button>
+        </section>
+      </div>
+    </main>
+
+    <footer>把今天过好，就够了。</footer>
+  </div>
+  <script src="/app.js"></script>
+</body>
+</html>

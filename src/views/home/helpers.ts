@@ -13,6 +13,7 @@ export type SectionKey =
   | 'software'
   | 'virtual'
   | 'loans'
+  | 'keyboardMouse'
   | 'categories'
   | 'repairs'
   | 'reports'
@@ -64,6 +65,7 @@ export const sectionTitles: Record<SectionKey, string> = {
   software: '应用软件',
   virtual: '虚拟资产',
   loans: '领用归还',
+  keyboardMouse: '键鼠登记',
   categories: '分类管理',
   repairs: '维修记录',
   reports: '数据报表',
@@ -80,6 +82,7 @@ export const sectionTitleKeys: Record<SectionKey, true> = {
   software: true,
   virtual: true,
   loans: true,
+  keyboardMouse: true,
   categories: true,
   repairs: true,
   reports: true,
@@ -130,6 +133,25 @@ export function statusColor(status: string | undefined) {
   if (normalized === '闲置') return 'blue'
   if (normalized === '维修中') return 'orange'
   return 'default'
+}
+
+/**
+ * 资产状况 Tag 配色：每种状况使用明显不同的颜色，避免视觉混淆。
+ * 良好=绿 / 维修中=橙 / 已报废=红 / 闲置=金 / 其他(含未填写)=灰。
+ */
+export function conditionTagColor(condition: string | undefined): string {
+  const value = (condition ?? '').trim()
+  if (value === '良好') return 'green'
+  if (value === '维修中') return 'orange'
+  if (value === '已报废' || value === '报废') return 'red'
+  if (value === '闲置') return 'gold'
+  return 'default'
+}
+
+/** 资产状况显示文案，空值统一显示为「良好」。 */
+export function conditionLabel(condition: string | undefined): string {
+  const value = (condition ?? '').trim()
+  return value || '良好'
 }
 
 export function requestStatusColor(status: LoanRequest['status']) {
@@ -290,18 +312,6 @@ export const overviewColumns: TableColumnsType<Asset> = [
   { title: '采购金额', dataIndex: 'price', key: 'price', width: 110 },
   { title: '资产状态', dataIndex: 'status', key: 'status', width: 100 },
   { title: '操作', key: 'actions', fixed: 'right', width: 130 },
-]
-
-export const loanColumns: TableColumnsType<Asset> = [
-  { title: '资产编号', dataIndex: 'id', key: 'id', width: 145 },
-  { title: '资产名称', dataIndex: 'name', key: 'name', width: 170 },
-  { title: '资产类别', dataIndex: 'category', key: 'category', width: 110 },
-  { title: '借用人', dataIndex: 'borrower', key: 'borrower', width: 110 },
-  { title: '领用日期', dataIndex: 'loanDate', key: 'loanDate', width: 115 },
-  { title: '预计归还', dataIndex: 'dueDate', key: 'dueDate', width: 115 },
-  { title: '资产状况', dataIndex: 'condition', key: 'condition', width: 100 },
-  { title: '状态', key: 'loanStatus', width: 100 },
-  { title: '操作', key: 'actions', fixed: 'right', width: 150 },
 ]
 
 export const logColumns: TableColumnsType<AssetLoanLog> = [

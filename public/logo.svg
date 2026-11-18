@@ -1,32 +1,14 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <defs>
-    <linearGradient id="lg-bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#4f46e5"/>
-      <stop offset="0.55" stop-color="#2563eb"/>
-      <stop offset="1" stop-color="#0ea5e9"/>
-    </linearGradient>
-    <linearGradient id="lg-shield" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#ffffff" stop-opacity="0.96"/>
-      <stop offset="1" stop-color="#ffffff" stop-opacity="0.78"/>
-    </linearGradient>
-  </defs>
+  <!-- 白色简约风格：白色底板 + 浅灰描边 + 深灰线条图形 -->
+  <rect x="3" y="3" width="58" height="58" rx="15" fill="#ffffff" stroke="#d9dce3" stroke-width="2"/>
 
-  <!-- 圆角底板 -->
-  <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#lg-bg)"/>
-  <rect x="2" y="2" width="60" height="60" rx="16" fill="none" stroke="#ffffff" stroke-opacity="0.22" stroke-width="1.5"/>
-
-  <!-- 高光 -->
-  <ellipse cx="22" cy="14" rx="16" ry="7" fill="#ffffff" fill-opacity="0.14"/>
-
-  <!-- 盾牌 -->
-  <path d="M32 13 L47 18.5 V33 C47 42 41 47.5 32 51 C23 47.5 17 42 17 33 V18.5 Z" fill="url(#lg-shield)"/>
-  <path d="M32 13 L47 18.5 V33 C47 42 41 47.5 32 51 C23 47.5 17 42 17 33 V18.5 Z" fill="none" stroke="#ffffff" stroke-opacity="0.9" stroke-width="1.4"/>
+  <!-- 资产箱（线稿） -->
+  <path
+    d="M16 26 L32 18.5 L48 26 V42 C48 44.8 45.8 47 43 47 H21 C18.2 47 16 44.8 16 42 Z"
+    fill="none" stroke="#4b5060" stroke-width="2.6" stroke-linejoin="round"/>
+  <path d="M16 26 L32 33 L48 26" fill="none" stroke="#4b5060" stroke-width="2.6" stroke-linejoin="round"/>
 
   <!-- 对勾 -->
-  <path d="M24.5 32.5 L30 38 L40 26.5" fill="none" stroke="#2563eb" stroke-width="4.6" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M24.5 32.5 L30 38 L40 26.5" fill="none" stroke="#4f46e5" stroke-width="4.6" stroke-linecap="round" stroke-linejoin="round" stroke-opacity="0.45"/>
-
-  <!-- 状态点 -->
-  <circle cx="48.5" cy="15.5" r="4.5" fill="#ffffff"/>
-  <circle cx="48.5" cy="15.5" r="2" fill="#f59e0b"/>
+  <path d="M25 37.5 L30.5 43 L41 27.5" fill="none" stroke="#4b5060" stroke-width="2.8"
+    stroke-linecap="round" stroke-linejoin="round"/>
 </svg>

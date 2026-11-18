@@ -1,6 +1,6 @@
 import { apiRequest, jsonRequest } from './apiClient'
 import type { LoanRequest } from './loanRequestApi'
-import type { HardwareAsset, SoftwareAsset, VirtualAsset } from './assetTypes'
+import type { HardwareAsset, KeyboardMouseRecord, SoftwareAsset, VirtualAsset } from './assetTypes'
 
 export type AssetStatus = '在用' | '闲置' | '维修中' | '已报废' | '报废'
 export type { HardwareAsset, SoftwareAsset, VirtualAsset }
@@ -27,6 +27,7 @@ interface ServerState {
   loanLogs: AssetLoanLog[]
   softwareAssets: SoftwareAsset[]
   virtualAssets: VirtualAsset[]
+  keyboardMouseRecords?: KeyboardMouseRecord[]
   displayPreferences: { theme: 'light' | 'dark'; density: 'comfortable' | 'compact' }
   sitePreferences: { siteTitle: string; logoDataUrl: string; adminDisplayName: string }
   assetColumnPreferences: Record<string, string[]>
@@ -162,6 +163,24 @@ export const virtualAssetApi = {
   },
 }
 
+export const keyboardMouseApi = {
+  async list(): Promise<KeyboardMouseRecord[]> {
+    return (await getServerState()).keyboardMouseRecords ?? []
+  },
+
+  async save(record: KeyboardMouseRecord): Promise<KeyboardMouseRecord[]> {
+    await initializeServerData()
+    return apiRequest<KeyboardMouseRecord[]>('/api/keyboard-mouse', jsonRequest('POST', record))
+  },
+
+  async remove(id: string): Promise<KeyboardMouseRecord[]> {
+    await initializeServerData()
+    return apiRequest<KeyboardMouseRecord[]>(`/api/keyboard-mouse/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    })
+  },
+}
+
 export interface AssetSnapshot {
   version: 2
   exportedAt: string
@@ -169,6 +188,7 @@ export interface AssetSnapshot {
   loanLogs: AssetLoanLog[]
   softwareAssets: SoftwareAsset[]
   virtualAssets: VirtualAsset[]
+  keyboardMouseRecords?: KeyboardMouseRecord[]
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -273,6 +293,20 @@ export function isVirtualAsset(value: unknown): value is VirtualAsset {
   )
 }
 
+export function isKeyboardMouse(value: unknown): value is KeyboardMouseRecord {
+  if (!isRecord(value)) return false
+  return (
+    typeof value.id === 'string' &&
+    value.id.length > 0 &&
+    typeof value.name === 'string' &&
+    value.name.trim().length > 0 &&
+    ['人体工学款', '常规无线款', '不需要无线鼠标'].includes(String(value.mouseType)) &&
+    typeof value.keyboardRequested === 'boolean' &&
+    typeof value.keyboardModel === 'string' &&
+    ['台式', '笔记本'].includes(String(value.computerType))
+  )
+}
+
 export const assetStorageApi = {
   async exportSnapshot(): Promise<AssetSnapshot> {
     const state = await getServerState()
@@ -283,6 +317,7 @@ export const assetStorageApi = {
       loanLogs: state.loanLogs,
       softwareAssets: state.softwareAssets ?? [],
       virtualAssets: state.virtualAssets ?? [],
+      keyboardMouseRecords: state.keyboardMouseRecords ?? [],
     }
   },
 
@@ -301,6 +336,10 @@ export const assetStorageApi = {
       input.version === 2 && Array.isArray(input.softwareAssets) ? input.softwareAssets : []
     const virtualAssets =
       input.version === 2 && Array.isArray(input.virtualAssets) ? input.virtualAssets : []
+    const keyboardMouseRecords =
+      Array.isArray(input.keyboardMouseRecords) && input.keyboardMouseRecords.every(isKeyboardMouse)
+        ? input.keyboardMouseRecords
+        : []
     if (!input.assets.every(isAsset) || !input.loanLogs.every(isAssetLoanLog)) {
       throw new Error('备份文件包含格式无效的资产或借还日志')
     }
@@ -321,7 +360,7 @@ export const assetStorageApi = {
     const loanLogs = input.loanLogs
     await apiRequest(
       '/api/snapshot',
-      jsonRequest('PUT', { assets, loanLogs, softwareAssets, virtualAssets }),
+      jsonRequest('PUT', { assets, loanLogs, softwareAssets, virtualAssets, keyboardMouseRecords }),
     )
     return {
       version: 2,
@@ -330,6 +369,7 @@ export const assetStorageApi = {
       loanLogs,
       softwareAssets,
       virtualAssets,
+      keyboardMouseRecords,
     }
   },
 
