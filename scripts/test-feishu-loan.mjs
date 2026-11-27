@@ -139,9 +139,9 @@ async function main() {
   const baseState = {
     version: 1,
     assets: [
-      { id: 'A-001', name: 'ThinkPad X1', category: '笔记本电脑', purchaseDate: '2024-01-01', location: '3F', owner: '', borrower: '', returned: true, status: '在库', cpu: 'i7-1260P' },
-      { id: 'A-002', name: 'Dell R750', category: '服务器', purchaseDate: '2023-06-01', location: '机房', owner: '', borrower: '', returned: true, status: '在库', cpu: 'Xeon Gold 6338' },
-      { id: 'A-003', name: '在借设备', category: '笔记本电脑', purchaseDate: '2022-01-01', location: '2F', owner: '', borrower: '李四', loanDate: today, dueDate: today, returned: false, status: '借出' },
+      { id: 'A-001', name: 'ThinkPad X1', brandModel: '联想ThinkPad X1 Carbon', category: '笔记本电脑', purchaseDate: '2024-01-01', location: '3F', owner: '', borrower: '', returned: true, status: '在库', cpu: 'i7-1260P' },
+      { id: 'A-002', name: 'Dell R750', brandModel: '戴尔PowerEdge R750', category: '服务器', purchaseDate: '2023-06-01', location: '机房', owner: '', borrower: '', returned: true, status: '在库', cpu: 'Xeon Gold 6338' },
+      { id: 'A-003', name: '在借设备', brandModel: '红米Book14', category: '笔记本电脑', purchaseDate: '2022-01-01', location: '2F', owner: '', borrower: '李四', loanDate: today, dueDate: today, returned: false, status: '借出' },
     ],
     loanLogs: [],
     loanRequests: [],
@@ -184,6 +184,41 @@ async function main() {
   const firstPick = buttons(card).find((item) => item.action === 'pick')
   assert.equal(firstPick?.assetId, 'A-002', '服务器 CPU 分数更高，应排在第一')
   ok('「借」返回可领用列表且按 CPU 性能排序')
+
+  // 3b. 「借 <关键词>」模糊搜索：匹配品牌型号，不只匹配名称
+  await handleFeishuEvent(eventMessage(OPEN_ID, '借 联想'))
+  card = lastCard()
+  assert.match(cardText(card), /确认领用/, '唯一命中应直接进确认页')
+  assert.match(cardText(card), /联想ThinkPad X1 Carbon/)
+  ok('「借 联想」按品牌型号唯一命中')
+
+  // 3c. 子序列模糊：「联想x1」隔着 ThinkPad 也能命中
+  await handleFeishuEvent(eventMessage(OPEN_ID, '借联想x1'))
+  card = lastCard()
+  assert.match(cardText(card), /确认领用/)
+  assert.match(cardText(card), /ThinkPad/)
+  ok('「借联想x1」子序列模糊命中')
+
+  // 3d. 不带「借」直接发品牌名，也当搜索词
+  await handleFeishuEvent(eventMessage(OPEN_ID, '戴尔'))
+  card = lastCard()
+  assert.match(cardText(card), /确认领用/)
+  assert.match(cardText(card), /戴尔PowerEdge R750/)
+  ok('直接发品牌名也触发搜索')
+
+  // 3e. 命中的设备都不可领用时，明确告知「库里有但借不了」，而不是「没找到」
+  await handleFeishuEvent(eventMessage(OPEN_ID, '借红米'))
+  card = lastCard()
+  assert.match(cardText(card), /暂无可领用/)
+  assert.match(cardText(card), /红米Book14/)
+  assert.match(cardText(card), /借出/)
+  ok('「借红米」命中借出设备时提示暂不可领用')
+
+  // 3f. 什么都没匹配到才回「没找到」
+  await handleFeishuEvent(eventMessage(OPEN_ID, '借 索尼'))
+  card = lastCard()
+  assert.match(cardText(card), /没有找到匹配/)
+  ok('「借 索尼」无命中时回提示')
 
   // 4. 「申请这台」→ 确认卡片
   card = cardOf(await handleFeishuEvent(eventCard(OPEN_ID, { action: 'pick', assetId: 'A-001' })))

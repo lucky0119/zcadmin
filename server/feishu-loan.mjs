@@ -4,7 +4,8 @@
  * 用户不需要登录后台，直接在飞书里跟机器人对话即可：
  *   发「借」     → 弹出可领用设备列表，点「申请」选择归还日期 → 提交审批申请
  *   发「我的」   → 列出自己借用中的设备，可一键归还
- *   发「借 A-012」→ 直接定位到某台设备
+ *   发「借 惠普」→ 按型号模糊搜索：匹配品牌型号、名称、资产编号，也支持中间夹字的子序列
+ *   发「红米」    → 不带「借」也当搜索词试一次，命中直接出结果
  *
  * 所有校验口径与页面 API（routes.mjs 的 handleLoanRequests / handleAssetTransaction）保持一致，
  * 避免「飞书能借、页面借不了」这类双标问题。
@@ -221,7 +222,7 @@ function helpCard(siteTitle, name) {
       md(
         [
           '**「借」** 查看可领用设备',
-          '**「借 惠普」** 按型号搜索',
+          '**「借 惠普」** 按型号搜索（模糊匹配）',
           '**「我的」** 查看并归还',
         ].join('\n'),
       ),
@@ -282,22 +283,73 @@ function assetListCard(assets, siteTitle, name, extraNote = '') {
   return card({ title: `${siteTitle} · 可领用设备`, template: 'blue', elements })
 }
 
-function confirmCard(asset, name) {
+/** 一行灰字：同类设备里还有几台借出/维修中，免得用户以为库里只有这几台 */
+function unavailableHint(assets) {
+  if (!assets.length) return ''
+  const models = assets
+    .slice(0, 3)
+    .map((asset) => shortText(asset.brandModel, 24) || shortText(asset.name, 24))
+    .join('、')
+  const more = assets.length > 3 ? ' 等' : ''
+  return `另有 ${assets.length} 台相关设备暂不可领用：${models}${more}（借出或维修中）`
+}
+
+/** 按型号/名称搜出来的可领用设备：标题带上关键词，方便确认自己搜对了 */
+function searchResultCard(assets, keyword, siteTitle, name, limit, unavailable = []) {
+  const shown = assets.slice(0, limit)
+  const title = shortText(keyword, 20)
+  const summary =
+    assets.length > shown.length
+      ? `「**${title}**」找到 **${assets.length}** 台可领用，这里显示 CPU 性能最高的 ${shown.length} 台：`
+      : `「**${title}**」找到 **${assets.length}** 台可领用，点右侧「申请」即可：`
+  const elements = [md(summary)]
+  shown.forEach((asset, i) => {
+    elements.push(assetRow(asset, i + 1, '申请', { action: 'pick', assetId: asset.id }))
+  })
+  elements.push(hr(), actions([button('我的借用', { action: 'mine' }), button('全部设备', { action: 'list' })]))
+  const hint = unavailableHint(unavailable)
+  if (hint) elements.push(note(hint))
+  elements.push(note('换型号直接发「借 联想」；型号、名称、资产编号都能搜，模糊匹配即可。'))
+  return card({ title: `${siteTitle} · 搜索「${title}」`, template: 'blue', elements })
+}
+
+/** 搜到了但当前不可领用：告诉用户库里有这台，省得以为搜错了 */
+function searchNoLendableCard(assets, keyword, siteTitle, name) {
+  const title = shortText(keyword, 20)
+  const lines = assets.slice(0, 6).map((asset) => {
+    const model = shortText(asset.brandModel, 30) || shortText(asset.name, 30) || asset.id
+    const status = shortText(asset.condition, 10) || shortText(asset.status, 10) || '不可领用'
+    // 不显示借用人：谁借的都和求助的人无关，暴露姓名没必要
+    return `• **${model}**　<font color='grey'>${status}</font>`
+  })
+  if (assets.length > lines.length) lines.push(`<font color='grey'>…另有 ${assets.length - lines.length} 台</font>`)
   return card({
-    title: '确认领用',
-    template: 'turquoise',
+    title: `${siteTitle} · 「${title}」暂无可领用`,
+    template: 'orange',
     elements: [
-      md(assetLine(asset)),
-      md(`领用人：**${name}**`),
-      actions([
-        ...DUE_DAY_OPTIONS.map((days) =>
-          button(`${days} 天`, { action: 'submit', assetId: asset.id, days }, days === DEFAULT_DUE_DAYS ? 'primary' : 'default'),
-        ),
-        button('返回', { action: 'list' }),
-      ]),
-      note('点日期即提交申请，管理员批准后设备登记到你名下。'),
+      md(`${name}，找到 **${assets.length}** 台相关设备，但当前都不能领用：`),
+      md(lines.join('\n')),
+      actions([button('查看其他设备', { action: 'list' }, 'primary'), button('我的借用', { action: 'mine' })]),
+      note('借出或维修中的设备归还后会重新出现在可领用列表里。'),
     ],
   })
+}
+
+function confirmCard(asset, name, unavailable = []) {
+  const elements = [
+    md(assetLine(asset)),
+    md(`领用人：**${name}**`),
+    actions([
+      ...DUE_DAY_OPTIONS.map((days) =>
+        button(`${days} 天`, { action: 'submit', assetId: asset.id, days }, days === DEFAULT_DUE_DAYS ? 'primary' : 'default'),
+      ),
+      button('返回', { action: 'list' }),
+    ]),
+    note('点日期即提交申请，管理员批准后设备登记到你名下。'),
+  ]
+  const hint = unavailableHint(unavailable)
+  if (hint) elements.push(note(hint))
+  return card({ title: '确认领用', template: 'turquoise', elements })
 }
 
 function submittedCard(request, asset) {
@@ -524,6 +576,86 @@ function listLendable(state) {
   return sortByCpu(state.assets.filter(isLendableAsset))
 }
 
+/** 搜索兜底范围：只排除办公家具，用来告诉用户「库里有这台，只是当前借不了」 */
+function listSearchable(state) {
+  return state.assets.filter(
+    (asset) => (asset.assetClass ?? (asset.category === '办公家具' ? 'general' : 'hardware')) !== 'general',
+  )
+}
+
+/** 归一化搜索词：小写 + 去掉空白与常见分隔符，「惠普 G10」「惠普-G10」都能对上 */
+function normalizeSearchText(value) {
+  return String(value ?? '')
+    .toLowerCase()
+    .replace(/[\s\-_/\\·、，,。.]+/g, '')
+}
+
+/**
+ * 去掉「借惠普笔记本」这类尾巴，只留品牌型号主体。
+ * 剥完不足两个字就用原词——否则「借电脑」会被剥成空字符串，反而什么都搜不到。
+ */
+function stripSearchSuffix(keyword) {
+  const normalized = normalizeSearchText(keyword)
+  const stripped = normalized.replace(/(笔记本电脑|笔记本|台式电脑|台式机|电脑|设备)$/, '')
+  return stripped.length >= 2 ? stripped : normalized
+}
+
+/**
+ * 子序列兜底：「惠普g10」能找到「惠普645g10」（中间夹了 645）。
+ * 不做编辑距离，避免把八竿子打不着的型号也捞进来。
+ */
+function isSubsequence(needle, haystack) {
+  if (!needle || needle.length < 2) return false
+  let cursor = 0
+  for (const char of haystack) {
+    if (char === needle[cursor]) cursor += 1
+    if (cursor === needle.length) return true
+  }
+  return false
+}
+
+/**
+ * 按关键词给设备打分：型号命中 > 名称/编号命中 > CPU·备注命中 > 子序列兜底。
+ * 同分保持传入顺序（可领用列表已按 CPU 性能降序）。
+ */
+function matchAssetsByKeyword(assets, keyword) {
+  const needle = stripSearchSuffix(keyword)
+  if (!needle) return []
+  const scored = []
+  for (const asset of assets) {
+    const brand = normalizeSearchText(asset.brandModel)
+    const name = normalizeSearchText(asset.name)
+    const id = normalizeSearchText(asset.id)
+    const extra = [asset.cpu, asset.notes].map(normalizeSearchText).join('|')
+    let score = 0
+    if (brand.includes(needle)) score = 5
+    else if (name.includes(needle)) score = 4
+    else if (id.includes(needle)) score = 4
+    else if (extra.includes(needle)) score = 2
+    else if (isSubsequence(needle, brand)) score = 1
+    else if (isSubsequence(needle, name)) score = 1
+    if (score > 0) scored.push({ asset, score })
+  }
+  scored.sort((a, b) => b.score - a.score)
+  return scored.map((item) => item.asset)
+}
+
+/**
+ * 搜索结果的三种去向：唯一命中直接进确认页；多台给列表；可领用没有则告知库里有但借不了。
+ * 返回 null 表示彻底没匹配到，由调用方决定回什么。
+ */
+function searchCardFor(state, keyword, siteTitle, userName) {
+  const limit = maxListSize(state)
+  const lendable = matchAssetsByKeyword(listLendable(state), keyword)
+  const allMatched = matchAssetsByKeyword(listSearchable(state), keyword)
+  const lendableIds = new Set(lendable.map((asset) => asset.id))
+  const unavailable = allMatched.filter((asset) => !lendableIds.has(asset.id))
+  if (lendable.length === 1) return confirmCard(lendable[0], userName, unavailable)
+  if (lendable.length > 1) return searchResultCard(lendable, keyword, siteTitle, userName, limit, unavailable)
+  if (unavailable.length) return searchNoLendableCard(unavailable, keyword, siteTitle, userName)
+  return null
+}
+
 function findAsset(state, assetId) {
   return state.assets.find((asset) => asset.id === assetId)
 }
@@ -624,7 +756,8 @@ function classifyText(text) {
     const keyword = target[1].trim()
     if (keyword && !LIST_WORDS.includes(keyword)) return { action: 'search', keyword }
   }
-  return { action: 'list' }
+  // 兜底：直接发「红米」「惠普」也当搜索词试一次，命中就出结果，没命中调用方回完整列表
+  return { action: 'text', text: cleaned }
 }
 
 async function handleMessage(evt) {
@@ -662,17 +795,26 @@ async function handleMessage(evt) {
   } else if (intent.action === 'mine') {
     nextCard = myLoansCard(findMine(state, user), user.name)
   } else if (intent.action === 'search') {
-    const keyword = intent.keyword.toLowerCase()
-    const limit = maxListSize(state)
-    const matched = listLendable(state).filter(
-      (asset) =>
-        String(asset.id).toLowerCase() === keyword ||
-        String(asset.id).toLowerCase().includes(keyword) ||
-        String(asset.name).toLowerCase().includes(keyword),
-    )
-    if (matched.length === 1) nextCard = confirmCard(matched[0], user.name)
-    else if (matched.length > 1) nextCard = assetListCard(matched.slice(0, limit), siteTitle, user.name)
-    else nextCard = errorCard(`没有找到可领用且匹配「${intent.keyword}」的设备。可以发「借」查看全部可领用设备。`)
+    nextCard =
+      searchCardFor(state, intent.keyword, siteTitle, user.name) ??
+      errorCard(
+        `没有找到匹配「${intent.keyword}」的设备。可以发「借」查看全部可领用设备，或换成品牌名试试（如「借 惠普」）。`,
+      )
+  } else if (intent.action === 'text' && intent.text.length >= 2) {
+    // 直接发「红米」「惠普」这样的一串文字，先当搜索词试一次
+    const guessed = searchCardFor(state, intent.text, siteTitle, user.name)
+    if (guessed) {
+      nextCard = guessed
+    } else {
+      const lendable = listLendable(state)
+      const limit = maxListSize(state)
+      nextCard = assetListCard(
+        lendable.slice(0, limit),
+        siteTitle,
+        user.name,
+        lendable.length > limit ? `共 ${lendable.length} 台可领用，这里只显示 CPU 性能最高的 ${limit} 台。` : '',
+      )
+    }
   } else {
     const lendable = listLendable(state)
     const limit = maxListSize(state)
