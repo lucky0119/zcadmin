@@ -424,9 +424,11 @@ function setNumberField(key: 'licenseTotal' | 'licenseUsed', value: number | str
           ><a-tag :color="statusColor(record.status)">{{ record.status }}</a-tag></template
         >
         <template v-else-if="column.key === 'actions'">
-          <a-space>
+          <a-space class="row-actions">
             <a-button type="link" size="small" @click="openEdit(record)">编辑</a-button>
-            <a-button type="link" danger size="small" @click="confirmDelete(record)">删除</a-button>
+            <a-button type="link" size="small" danger @click="confirmDelete(record)"
+              >删除</a-button
+            >
           </a-space>
         </template>
         <template v-else>{{ fallbackCell(record, column.dataIndex) }}</template>

@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto'
 import { access, mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { initializeMySqlState, mutateMySqlState, readMySqlState } from './mysql-state.mjs'
+import { DEFAULT_ASSET_COLUMN_PREFERENCES } from './asset-columns.mjs'
 import { config } from './config.mjs'
 import { isRecord } from './http-helpers.mjs'
 
@@ -14,13 +15,24 @@ export const defaultState = () => ({
   keyboardMouseRecords: [],
   users: [],
   loanRequests: [],
+  auditLogs: [],
+  notificationPreferences: {
+    enabled: false,
+    webhookUrl: '',
+    daysBefore: 7,
+    lastSentDate: '',
+  },
   displayPreferences: { theme: 'light', density: 'comfortable' },
   sitePreferences: { siteTitle: '毅弘资产云', logoDataUrl: '', adminDisplayName: 'admin' },
-  assetColumnPreferences: {
-    hardware: ['id', 'name', 'deviceType', 'brand', 'model', 'owner', 'status'],
-    network: ['id', 'name', 'networkRole', 'brand', 'model', 'managementIp', 'location', 'status'],
-    server: ['id', 'name', 'hostname', 'brand', 'model', 'managementIp', 'status'],
-  },
+  // 飞书领用：enabled 关闭后机器人只回提示；notifyOnReview 控制审批结果是否私信申请人
+  feishuSettings: { enabled: true, notifyOnReview: true, maxListSize: 8 },
+  // open_id → { name, username, department, linkedAt, lastSeenAt }
+  feishuUserLinks: {},
+  // 管理员密码：passwordHash 为空表示「沿用环境变量 ADMIN_PASSWORD」（见 auth.mjs）。
+  // 该字段绝不下发给前端，routes.mjs 的 stripAdminSecrets() 负责剔除。
+  adminCredentials: { passwordHash: '', updatedAt: '', updatedBy: '' },
+  // 字段键与前端 defaultVisibleColumns 必须一致，见 asset-columns.mjs
+  assetColumnPreferences: structuredClone(DEFAULT_ASSET_COLUMN_PREFERENCES),
 })
 
 let state

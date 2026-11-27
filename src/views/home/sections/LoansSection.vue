@@ -1,29 +1,32 @@
 <script setup lang="ts">
-import { computed, h, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
+import { ColumnWidthOutlined } from '@ant-design/icons-vue'
+import type { TableColumnsType } from 'ant-design-vue'
 import {
-  CheckCircleOutlined,
-  CloseCircleOutlined,
-  ColumnWidthOutlined,
-  PauseCircleOutlined,
-  QuestionCircleOutlined,
-  ToolOutlined,
-} from '@ant-design/icons-vue'
-import { Tag, type TableColumnsType } from 'ant-design-vue'
-import {
-  conditionLabel,
-  conditionTagColor,
+  conditionDotClass,
   formatDateTime,
   logColumns,
   requestColumns,
   requestStatusColor,
   userLoanColumns,
   userRequestColumns,
+  withCellHierarchy,
 } from '../helpers'
 import type { Asset } from '../../../services/assetApi'
 import { isAssetLendable, normalizeStatus } from '../../../services/assetDashboard'
+import { isComputerDevice } from '../../../services/cpuDisplay'
+import CpuScoreCell from '../components/CpuScoreCell.vue'
 import { useWorkspace } from '../useWorkspace'
 
 const ws = useWorkspace()
+
+/** 飞书提交的申请 requestedBy 是内部标识 feishu:ou_xxx，直接展示对管理员没有意义 */
+function requestedByLabel(record: { requestedBy?: string; borrower?: string; source?: string }) {
+  if (record.source === 'feishu' || record.requestedBy?.startsWith('feishu:')) {
+    return record.borrower || '飞书用户'
+  }
+  return record.requestedBy || '—'
+}
 
 /** 领用台账可选列：设备型号默认显示，其余按需勾选 */
 const loanOptionalColumns = [
@@ -60,51 +63,27 @@ watch(loanExtraColumns, (value) => {
   }
 })
 
-/** 资产状况 Tag 图标，与 conditionTagColor 配色一一对应。 */
-const conditionIcons: Record<string, typeof CheckCircleOutlined> = {
-  green: CheckCircleOutlined,
-  orange: ToolOutlined,
-  red: CloseCircleOutlined,
-  gold: PauseCircleOutlined,
-  default: QuestionCircleOutlined,
-}
-
-const visibleLoanColumns = computed<TableColumnsType<Asset>>(() => {
-  const optional = loanOptionalColumns
-    .filter((column) => loanExtraColumns.value.includes(column.key))
-    .map((column) => ({
-      title: column.label,
-      dataIndex: column.key,
-      key: column.key,
-      width: column.width,
-    }))
-  return [
+const visibleLoanColumns = computed<TableColumnsType<Asset>>(() =>
+  withCellHierarchy([
     { title: '资产编号', dataIndex: 'id', key: 'id', width: 145 },
     { title: '资产名称', dataIndex: 'name', key: 'name', width: 170 },
-    ...optional,
+    ...loanOptionalColumns
+      .filter((column) => loanExtraColumns.value.includes(column.key))
+      .map((column) => ({
+        title: column.label,
+        dataIndex: column.key,
+        key: column.key,
+        width: column.width,
+      })),
+    { title: 'CPU 性能', key: 'cpuScore', width: 126 },
     { title: '借用人', dataIndex: 'borrower', key: 'borrower', width: 110 },
     { title: '领用日期', dataIndex: 'loanDate', key: 'loanDate', width: 115 },
     { title: '预计归还', dataIndex: 'dueDate', key: 'dueDate', width: 115 },
-    {
-      title: '资产状况',
-      dataIndex: 'condition',
-      key: 'condition',
-      width: 110,
-      customRender: ({ text }) => {
-        const color = conditionTagColor(text as string | undefined)
-        const Icon = conditionIcons[color] ?? QuestionCircleOutlined
-        return h('span', { class: 'condition-tag-wrap' }, [
-          h(Tag, { color, bordered: true }, () => [
-            h(Icon),
-            h('span', { style: 'margin-left:6px' }, conditionLabel(text as string | undefined)),
-          ]),
-        ])
-      },
-    },
+    { title: '资产状况', dataIndex: 'condition', key: 'condition', width: 110 },
     { title: '状态', key: 'loanStatus', width: 100 },
-    { title: '操作', key: 'actions', fixed: 'right', width: 150 },
-  ]
-})
+    { title: '操作', key: 'actions', fixed: 'right', width: 120 },
+  ]),
+)
 </script>
 
 <template>
@@ -165,11 +144,20 @@ const visibleLoanColumns = computed<TableColumnsType<Asset>>(() => {
           :data-source="ws.filteredLoanAssets"
           :loading="ws.loading"
           :pagination="{ pageSize: 10, showTotal: (total: number) => `共 ${total} 条` }"
-          :scroll="{ x: 1050 }"
+          :scroll="{ x: 1180 }"
           row-key="id"
         >
           <template #bodyCell="{ column, record }">
-            <template v-if="column.key === 'loanStatus'">
+            <template v-if="column.key === 'condition'">
+              <span class="status-dot-text" :class="conditionDotClass(record.condition)">{{
+                record.condition || '良好'
+              }}</span>
+            </template>
+            <template v-else-if="column.key === 'cpuScore'">
+              <CpuScoreCell v-if="isComputerDevice(record)" :asset="record" />
+              <span v-else class="cell-muted">—</span>
+            </template>
+            <template v-else-if="column.key === 'loanStatus'">
               <a-tag
                 v-if="record.borrower && !record.returned"
                 :color="ws.isOverdue(record) ? 'red' : 'blue'"
@@ -178,10 +166,10 @@ const visibleLoanColumns = computed<TableColumnsType<Asset>>(() => {
               <a-tag v-else-if="normalizeStatus(record.status) === '维修中'" color="orange"
                 >维修中</a-tag
               >
-              <a-tag v-else>可领用</a-tag>
+              <a-tag v-else color="green">可领用</a-tag>
             </template>
             <template v-else-if="column.key === 'actions'">
-              <a-space>
+              <a-space class="row-actions">
                 <a-button
                   v-if="record.borrower && !record.returned"
                   type="link"
@@ -194,6 +182,7 @@ const visibleLoanColumns = computed<TableColumnsType<Asset>>(() => {
                   type="link"
                   size="small"
                   :disabled="!isAssetLendable(record)"
+                  :title="isAssetLendable(record) ? '' : '该资产暂不可领用'"
                   @click="ws.openCheckout(record)"
                   >领用</a-button
                 >
@@ -217,6 +206,14 @@ const visibleLoanColumns = computed<TableColumnsType<Asset>>(() => {
             <template v-if="column.key === 'requestedAt'">{{
               formatDateTime(record.requestedAt)
             }}</template>
+            <template v-else-if="column.key === 'source'">
+              <a-tag :color="record.source === 'feishu' ? 'blue' : 'default'">
+                {{ record.source === 'feishu' ? '飞书' : '页面' }}
+              </a-tag>
+            </template>
+            <template v-else-if="column.key === 'requestedBy'">
+              {{ requestedByLabel(record) }}
+            </template>
             <template v-else-if="column.key === 'status'"
               ><a-tag :color="requestStatusColor(record.status)">{{
                 record.status
@@ -298,7 +295,7 @@ const visibleLoanColumns = computed<TableColumnsType<Asset>>(() => {
           :data-source="ws.userAssets"
           :loading="ws.loading"
           :pagination="{ pageSize: 10, showTotal: (total: number) => `共 ${total} 项` }"
-          :scroll="{ x: 800 }"
+          :scroll="{ x: 930 }"
           row-key="id"
         >
           <template #bodyCell="{ column, record }">
@@ -309,6 +306,10 @@ const visibleLoanColumns = computed<TableColumnsType<Asset>>(() => {
               >
               <a-tag v-else color="green">可领用</a-tag>
             </template>
+            <template v-else-if="column.key === 'cpuScore'">
+              <CpuScoreCell v-if="isComputerDevice(record)" :asset="record" />
+              <span v-else class="cell-muted">—</span>
+            </template>
             <template v-else-if="column.key === 'actions'">
               <a-button
                 v-if="isAssetLendable(record)"
@@ -317,7 +318,7 @@ const visibleLoanColumns = computed<TableColumnsType<Asset>>(() => {
                 @click="ws.openLoanRequest(record)"
                 >申请领用</a-button
               >
-              <span v-else>—</span>
+              <span v-else class="cell-muted">—</span>
             </template>
           </template>
           <template #emptyText><a-empty description="没有符合条件的资产" /></template>

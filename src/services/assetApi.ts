@@ -2,7 +2,15 @@ import { apiRequest, jsonRequest } from './apiClient'
 import type { LoanRequest } from './loanRequestApi'
 import type { HardwareAsset, KeyboardMouseRecord, SoftwareAsset, VirtualAsset } from './assetTypes'
 
-export type AssetStatus = '在用' | '闲置' | '维修中' | '已报废' | '报废'
+export type AssetStatus =
+  | '在用'
+  | '闲置'
+  | '维修中'
+  | '已报废'
+  | '报废'
+  | '在库'
+  | '已领用'
+  | '借出'
 export type { HardwareAsset, SoftwareAsset, VirtualAsset }
 
 export interface Asset extends Omit<HardwareAsset, 'status'> {
@@ -22,12 +30,44 @@ export interface AssetLoanLog {
   dueDate: string
 }
 
+export interface AuditLog {
+  id: string
+  action: string
+  targetType: string
+  targetName: string
+  detail: string
+  operator: string
+  operatorRole: string
+  eventAt: string
+}
+
+export interface NotificationPreferences {
+  enabled: boolean
+  webhookUrl: string
+  daysBefore: number
+  lastSentDate: string
+}
+
+export const auditLogApi = {
+  async list(): Promise<AuditLog[]> {
+    return apiRequest<AuditLog[]>('/api/audit-logs')
+  },
+}
+
+export const notificationApi = {
+  async test(): Promise<{ sent: boolean; items: number }> {
+    return apiRequest<{ sent: boolean; items: number }>('/api/notifications/test', jsonRequest('POST', {}))
+  },
+}
+
 interface ServerState {
   assets: Asset[]
   loanLogs: AssetLoanLog[]
   softwareAssets: SoftwareAsset[]
   virtualAssets: VirtualAsset[]
   keyboardMouseRecords?: KeyboardMouseRecord[]
+  auditLogs?: AuditLog[]
+  notificationPreferences?: NotificationPreferences
   displayPreferences: { theme: 'light' | 'dark'; density: 'comfortable' | 'compact' }
   sitePreferences: { siteTitle: string; logoDataUrl: string; adminDisplayName: string }
   assetColumnPreferences: Record<string, string[]>
@@ -104,6 +144,17 @@ export const assetApi = {
   async save(asset: Asset): Promise<Asset[]> {
     await initializeServerData()
     return apiRequest<Asset[]>('/api/assets', jsonRequest('POST', asset))
+  },
+
+  async batchUpdate(
+    ids: string[],
+    patch: Partial<Pick<Asset, 'status' | 'department' | 'owner' | 'location'>>,
+  ): Promise<{ assets: Asset[]; count: number }> {
+    await initializeServerData()
+    return apiRequest<{ assets: Asset[]; count: number }>(
+      '/api/assets/batch-update',
+      jsonRequest('POST', { ids, patch }),
+    )
   },
 
   async remove(id: string): Promise<Asset[]> {

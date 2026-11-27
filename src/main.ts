@@ -4,6 +4,7 @@ import { createApp, type Component } from 'vue'
 import {
   Alert,
   App as AntApp,
+  AutoComplete,
   Avatar,
   Badge,
   Breadcrumb,
@@ -66,6 +67,7 @@ const app = createApp(App)
 const antComponents: Array<[string, Component]> = [
   ['AAlert', Alert],
   ['AApp', AntApp],
+  ['AAutoComplete', AutoComplete],
   ['AAvatar', Avatar],
   ['ABadge', Badge],
   ['ABreadcrumb', Breadcrumb],

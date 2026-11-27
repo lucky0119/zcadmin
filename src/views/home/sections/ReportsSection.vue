@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { formatCurrency } from '../helpers'
 import { useWorkspace } from '../useWorkspace'
+import CategoriesSection from './CategoriesSection.vue'
 
 const ws = useWorkspace()
 </script>
@@ -12,6 +13,8 @@ const ws = useWorkspace()
       <p>基于硬件台账、软件授权与虚拟资源生成运营报表。</p>
     </div>
   </div>
+  <a-tabs default-active-key="overview">
+    <a-tab-pane key="overview" tab="报表概览">
   <a-row :gutter="[16, 16]">
     <a-col :xs="24" :lg="12">
       <a-card title="硬件资产状态分布" :bordered="false">
@@ -76,4 +79,9 @@ const ws = useWorkspace()
       </a-card>
     </a-col>
   </a-row>
+    </a-tab-pane>
+    <a-tab-pane key="categories" tab="分类明细">
+      <CategoriesSection :embedded="true" />
+    </a-tab-pane>
+  </a-tabs>
 </template>

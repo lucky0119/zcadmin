@@ -35,6 +35,8 @@ export interface HardwareAsset {
   notes?: string
 
   // 既有字段（借还、规格、网络/服务器专属）
+  /** 可借用性：不可借用的资产不会出现在领用归还的可领用列表 */
+  lendable?: '可借用' | '不可借用'
   condition?: '良好' | '维修中' | '已报废'
   borrower?: string
   loanDate?: string

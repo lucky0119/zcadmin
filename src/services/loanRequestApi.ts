@@ -12,6 +12,10 @@ export interface LoanRequest {
   requestedAt: string
   status: LoanRequestStatus
   reviewedAt: string
+  reviewedBy?: string
+  /** feishu = 员工在飞书里提交；页面提交的历史数据没有该字段 */
+  source?: 'feishu' | 'page'
+  feishuOpenId?: string
 }
 
 export const loanRequestApi = {

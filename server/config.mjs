@@ -6,7 +6,11 @@ const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 export const config = {
   projectRoot,
   dataFile: resolve(process.env.DATA_FILE || join(projectRoot, 'data', 'site-data.json')),
-  useFileStorage: process.env.DATA_FILE !== undefined,
+  // 生产环境永远走 MySQL；仅测试/迁移场景通过 ALLOW_FILE_STORAGE=1 显式开启文件存储
+  useFileStorage:
+    process.env.NODE_ENV !== 'production' &&
+    process.env.ALLOW_FILE_STORAGE === '1' &&
+    process.env.DATA_FILE !== undefined,
   distDirectory: join(projectRoot, 'dist'),
   port: Number(process.env.PORT || (process.env.NODE_ENV === 'production' ? 3000 : 3001)),
   host: process.env.HOST || '0.0.0.0',
@@ -14,6 +18,24 @@ export const config = {
   maxBodyBytes: 10 * 1024 * 1024,
   sessionTtlMs: 8 * 60 * 60 * 1000,
   sessionCookie: 'zcadmin_session',
+  // 飞书自建应用凭证：只从环境变量读取，绝不落库、绝不下发给前端。
+  // 未配置时飞书领用入口自动关闭，页面与机器人侧都会给出明确提示。
+  feishu: {
+    appId: process.env.FEISHU_APP_ID || '',
+    appSecret: process.env.FEISHU_APP_SECRET || '',
+    verificationToken: process.env.FEISHU_VERIFICATION_TOKEN || '',
+    encryptKey: process.env.FEISHU_ENCRYPT_KEY || '',
+    // 卡片按钮点击/消息事件统一走这个路径，需在飞书开放平台「事件订阅」里填写
+    eventsPath: '/api/feishu/events',
+    // 内网/反代部署时页面上反射不出正确的公网地址，可用它显式指定（只影响页面展示与提示）
+    publicEventsUrl: process.env.FEISHU_PUBLIC_EVENTS_URL || '',
+    apiBase: process.env.FEISHU_API_BASE || 'https://open.feishu.cn',
+  },
+}
+
+/** 飞书是否具备可用的应用凭证（缺任一项都视为未配置） */
+export function isFeishuConfigured() {
+  return Boolean(config.feishu.appId && config.feishu.appSecret)
 }
 
 /** 启动时集中校验环境配置，快速失败。 */

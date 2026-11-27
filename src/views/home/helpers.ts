@@ -17,6 +17,8 @@ export type SectionKey =
   | 'categories'
   | 'repairs'
   | 'reports'
+  | 'audit'
+  | 'labels'
   | 'plan'
   | 'settings'
 export type AssetCategory = 'all' | AssetClass
@@ -37,6 +39,7 @@ export const defaultVisibleColumns: Record<AssetColumnClass, string[]> = {
     'id',
     'name',
     'brandModel',
+    'cpuScore',
     'serialNumber',
     'location',
     'owner',
@@ -53,7 +56,16 @@ export const defaultVisibleColumns: Record<AssetColumnClass, string[]> = {
     'owner',
     'status',
   ],
-  server: ['id', 'name', 'hostname', 'brandModel', 'managementIp', 'rackLocation', 'status'],
+  server: [
+    'id',
+    'name',
+    'hostname',
+    'brandModel',
+    'cpuScore',
+    'managementIp',
+    'rackLocation',
+    'status',
+  ],
 }
 
 export const sectionTitles: Record<SectionKey, string> = {
@@ -69,6 +81,8 @@ export const sectionTitles: Record<SectionKey, string> = {
   categories: '分类管理',
   repairs: '维修记录',
   reports: '数据报表',
+  audit: '操作审计',
+  labels: '标签打印',
   plan: '资产管理方案',
   settings: '系统设置',
 }
@@ -86,6 +100,8 @@ export const sectionTitleKeys: Record<SectionKey, true> = {
   categories: true,
   repairs: true,
   reports: true,
+  audit: true,
+  labels: true,
   plan: true,
   settings: true,
 }
@@ -103,6 +119,7 @@ export function createEmptyAsset(assetClass: AssetClass): Asset {
     price: 0,
     status: '在用',
     condition: '良好',
+    lendable: '可借用',
     returned: true,
   }
 }
@@ -135,29 +152,62 @@ export function statusColor(status: string | undefined) {
   return 'default'
 }
 
-/**
- * 资产状况 Tag 配色：每种状况使用明显不同的颜色，避免视觉混淆。
- * 良好=绿 / 维修中=橙 / 已报废=红 / 闲置=金 / 其他(含未填写)=灰。
- */
-export function conditionTagColor(condition: string | undefined): string {
-  const value = (condition ?? '').trim()
-  if (value === '良好') return 'green'
-  if (value === '维修中') return 'orange'
-  if (value === '已报废' || value === '报废') return 'red'
-  if (value === '闲置') return 'gold'
-  return 'default'
-}
-
-/** 资产状况显示文案，空值统一显示为「良好」。 */
-export function conditionLabel(condition: string | undefined): string {
-  const value = (condition ?? '').trim()
-  return value || '良好'
-}
-
 export function requestStatusColor(status: LoanRequest['status']) {
   if (status === '待审批') return 'orange'
   if (status === '已批准') return 'green'
   return 'red'
+}
+
+/**
+ * 表格阅读层级：给单元格注入语义 class，用字重/色彩深浅建立主次。
+ * 资产名称加粗、编号等宽次级灰、辅助信息浅色、金额等宽数字。
+ */
+function cellClassFor(key: string): string {
+  if (key === 'name' || key === 'assetName') return 'cell-name'
+  if (key === 'id' || key === 'assetId' || key === 'serialNumber') return 'cell-code'
+  if (key === 'price') return 'cell-amount'
+  if (
+    [
+      'category',
+      'owner',
+      'department',
+      'location',
+      'borrower',
+      'operator',
+      'supplier',
+      'brandModel',
+      'purchaseDate',
+      'warrantyExpiry',
+      'loanDate',
+      'dueDate',
+      'eventAt',
+      'requestedAt',
+      'reviewedAt',
+      'notes',
+      'requestedBy',
+    ].includes(key)
+  )
+    return 'cell-muted'
+  return ''
+}
+
+export function withCellHierarchy<T extends object>(columns: TableColumnsType<T>): TableColumnsType<T> {
+  return columns.map((column) => {
+    const dataIndex = 'dataIndex' in column ? column.dataIndex : undefined
+    const key = String(column.key ?? dataIndex ?? '')
+    const cls = cellClassFor(key)
+    if (!cls) return column
+    return { ...column, customCell: () => ({ class: cls }) }
+  })
+}
+
+/** 资产状况 → 圆点颜色 class（保持原有配色语义：良好绿 / 维修橙 / 报废灰） */
+export function conditionDotClass(condition: string | undefined): string {
+  const value = (condition ?? '').trim()
+  if (value === '维修中') return 'status-dot-warn'
+  if (value === '已报废' || value === '报废') return 'status-dot-off'
+  if (!value || value === '良好') return 'status-dot-good'
+  return 'status-dot-info'
 }
 
 /** 表单字段严格对应《IT 资产管理办法》硬件资产字段表 */
@@ -221,6 +271,12 @@ export function buildAssetFormFields(editingClass: AssetClass, isEditing: boolea
     { key: 'department', label: '使用部门' },
     { key: 'status', label: '资产状态', kind: 'status' },
     { key: 'condition', label: '资产状况', kind: 'condition' },
+    {
+      key: 'lendable',
+      label: '可借用',
+      kind: 'select',
+      options: ['可借用', '不可借用'],
+    },
     { key: 'notes', label: '备注', kind: 'textarea' },
   ]
 }
@@ -261,6 +317,7 @@ export function moduleFieldsForClass(assetClass: AssetColumnClass): AssetField[]
       { key: 'hostname', label: '主机名' },
       { key: 'managementIp', label: '管理 IP' },
       { key: 'cpu', label: 'CPU' },
+      { key: 'cpuScore', label: 'CPU 性能' },
       { key: 'memory', label: '内存' },
       { key: 'storage', label: '存储' },
       { key: 'operatingSystem', label: '操作系统' },
@@ -285,6 +342,7 @@ export function moduleFieldsForClass(assetClass: AssetColumnClass): AssetField[]
     { key: 'serialNumber', label: '序列号 SN' },
     { key: 'deviceType', label: '设备子类' },
     { key: 'cpu', label: 'CPU 配置' },
+    { key: 'cpuScore', label: 'CPU 性能' },
     { key: 'memory', label: '内存配置' },
     { key: 'storage', label: '存储配置' },
     { key: 'graphicsCard', label: '显卡配置' },
@@ -302,7 +360,7 @@ export function moduleFieldsForClass(assetClass: AssetColumnClass): AssetField[]
   ]
 }
 
-export const overviewColumns: TableColumnsType<Asset> = [
+export const overviewColumns: TableColumnsType<Asset> = withCellHierarchy([
   { title: '资产名称', dataIndex: 'name', key: 'name', width: 190 },
   { title: '资产编号', dataIndex: 'id', key: 'id', width: 150 },
   { title: '资产类别', dataIndex: 'category', key: 'category', width: 110 },
@@ -312,9 +370,9 @@ export const overviewColumns: TableColumnsType<Asset> = [
   { title: '采购金额', dataIndex: 'price', key: 'price', width: 110 },
   { title: '资产状态', dataIndex: 'status', key: 'status', width: 100 },
   { title: '操作', key: 'actions', fixed: 'right', width: 130 },
-]
+])
 
-export const logColumns: TableColumnsType<AssetLoanLog> = [
+export const logColumns: TableColumnsType<AssetLoanLog> = withCellHierarchy([
   { title: '操作时间', dataIndex: 'eventAt', key: 'eventAt', width: 180 },
   { title: '操作类型', dataIndex: 'action', key: 'action', width: 100 },
   { title: '资产编号', dataIndex: 'assetId', key: 'assetId', width: 150 },
@@ -322,36 +380,38 @@ export const logColumns: TableColumnsType<AssetLoanLog> = [
   { title: '借用人', dataIndex: 'borrower', key: 'borrower', width: 120 },
   { title: '操作人', dataIndex: 'operator', key: 'operator', width: 110 },
   { title: '预计归还', dataIndex: 'dueDate', key: 'dueDate', width: 120 },
-]
+])
 
-export const requestColumns: TableColumnsType<LoanRequest> = [
+export const requestColumns: TableColumnsType<LoanRequest> = withCellHierarchy([
   { title: '申请时间', dataIndex: 'requestedAt', key: 'requestedAt', width: 170 },
   { title: '资产编号', dataIndex: 'assetId', key: 'assetId', width: 140 },
   { title: '资产名称', dataIndex: 'assetName', key: 'assetName', width: 170 },
   { title: '领用人', dataIndex: 'borrower', key: 'borrower', width: 110 },
   { title: '预计归还', dataIndex: 'dueDate', key: 'dueDate', width: 115 },
   { title: '申请人', dataIndex: 'requestedBy', key: 'requestedBy', width: 110 },
+  { title: '来源', key: 'source', width: 90 },
   { title: '状态', key: 'status', width: 100 },
   { title: '操作', key: 'actions', width: 140 },
-]
+])
 
-export const userLoanColumns: TableColumnsType<Asset> = [
+export const userLoanColumns: TableColumnsType<Asset> = withCellHierarchy([
   { title: '资产编号', dataIndex: 'id', key: 'id', width: 145 },
   { title: '资产名称', dataIndex: 'name', key: 'name', width: 180 },
   { title: '资产类别', dataIndex: 'category', key: 'category', width: 110 },
+  { title: 'CPU 性能', key: 'cpuScore', width: 126 },
   { title: '当前使用人', dataIndex: 'owner', key: 'owner', width: 110 },
   { title: '状态', key: 'loanStatus', width: 100 },
   { title: '操作', key: 'actions', fixed: 'right', width: 110 },
-]
+])
 
-export const userRequestColumns: TableColumnsType<LoanRequest> = [
+export const userRequestColumns: TableColumnsType<LoanRequest> = withCellHierarchy([
   { title: '申请时间', dataIndex: 'requestedAt', key: 'requestedAt', width: 170 },
   { title: '资产编号', dataIndex: 'assetId', key: 'assetId', width: 140 },
   { title: '资产名称', dataIndex: 'assetName', key: 'assetName', width: 180 },
   { title: '领用人', dataIndex: 'borrower', key: 'borrower', width: 110 },
   { title: '预计归还', dataIndex: 'dueDate', key: 'dueDate', width: 115 },
   { title: '状态', key: 'status', width: 100 },
-]
+])
 
 export const categoryColumns = [
   { title: '资产类别', dataIndex: 'category', key: 'category' },

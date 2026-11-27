@@ -1,10 +1,69 @@
 <script setup lang="ts">
+import { reactive, ref } from 'vue'
+import { message } from 'ant-design-vue'
 import { PlusOutlined, SettingOutlined } from '@ant-design/icons-vue'
 import { formatCurrency, statuses, statusColor } from '../helpers'
 import { brandModelOf } from '../../../services/hardwareFields'
 import { useWorkspace } from '../useWorkspace'
+import CpuScoreCell from '../components/CpuScoreCell.vue'
+import type { Asset, AssetStatus } from '../../../services/assetApi'
 
 const ws = useWorkspace()
+
+const selectedIds = ref<string[]>([])
+const batchModalOpen = ref(false)
+const batchBusy = ref(false)
+const batchDraft = reactive<{
+  status: AssetStatus | ''
+  department: string
+  owner: string
+  location: string
+}>({ status: '', department: '', owner: '', location: '' })
+const batchStatuses: AssetStatus[] = [
+  '在用',
+  '闲置',
+  '维修中',
+  '已报废',
+  '报废',
+  '在库',
+  '已领用',
+  '借出',
+]
+
+function onSelectionChange(keys: (string | number)[]) {
+  selectedIds.value = keys.map(String)
+}
+
+function openBatchModal() {
+  batchDraft.status = ''
+  batchDraft.department = ''
+  batchDraft.owner = ''
+  batchDraft.location = ''
+  batchModalOpen.value = true
+}
+
+async function submitBatch() {
+  const patch: Partial<Pick<(typeof ws.assets)[number], 'status' | 'department' | 'owner' | 'location'>> = {}
+  if (batchDraft.status) patch.status = batchDraft.status
+  for (const field of ['department', 'owner', 'location'] as const) {
+    if (batchDraft[field].trim()) patch[field] = batchDraft[field].trim()
+  }
+  if (Object.keys(patch).length === 0) {
+    void message.warning('请至少填写一个需要修改的字段')
+    return
+  }
+  batchBusy.value = true
+  try {
+    const count = await ws.batchUpdateAssets([...selectedIds.value], patch)
+    void message.success(`已更新 ${count} 项资产`)
+    selectedIds.value = []
+    batchModalOpen.value = false
+  } catch (error) {
+    void message.error(error instanceof Error ? error.message : '批量修改失败')
+  } finally {
+    batchBusy.value = false
+  }
+}
 </script>
 
 <template>
@@ -22,6 +81,9 @@ const ws = useWorkspace()
     <a-space>
       <a-button :loading="ws.loading" @click="ws.loadData">刷新数据</a-button>
       <a-button @click="ws.exportHardwareCsv">导出台账</a-button>
+      <a-button v-if="selectedIds.length" @click="openBatchModal"
+        >批量修改（{{ selectedIds.length }}）</a-button
+      >
       <a-button type="primary" @click="ws.openCreateAsset"
         ><template #icon><PlusOutlined /></template>新增资产</a-button
       >
@@ -99,12 +161,16 @@ const ws = useWorkspace()
         showTotal: (total: number) => `共 ${total} 条`,
       }"
       :scroll="{ x: Math.max(1200, ws.moduleColumns.length * 140) }"
+      :row-selection="{ selectedRowKeys: selectedIds, onChange: onSelectionChange }"
       row-key="id"
     >
       <template #bodyCell="{ column, record }">
         <template v-if="column.key === 'status'"
           ><a-tag :color="statusColor(record.status)">{{ record.status }}</a-tag></template
         >
+        <template v-else-if="column.key === 'cpuScore'">
+          <CpuScoreCell :asset="record" />
+        </template>
         <template v-else-if="column.key === 'price'">{{ formatCurrency(record.price) }}</template>
         <template v-else-if="column.key === 'brandModel'">{{ brandModelOf(record) }}</template>
         <template v-else-if="column.key === 'warrantyExpiry'">
@@ -116,17 +182,51 @@ const ws = useWorkspace()
             已过保
           </div>
         </template>
-        <template v-else-if="column.key === 'actions'"
-          ><a-space
-            ><a-button type="link" size="small" @click="ws.openEditAsset(record)">编辑</a-button
-            ><a-button type="link" danger size="small" @click="ws.confirmDelete(record)"
+        <template v-else-if="column.key === 'actions'">
+          <a-space class="row-actions">
+            <a-button type="link" size="small" @click="ws.openEditAsset(record)">编辑</a-button>
+            <a-button type="link" size="small" danger @click="ws.confirmDelete(record)"
               >删除</a-button
-            ></a-space
-          ></template
-        >
+            >
+          </a-space>
+        </template>
         <template v-else>{{ record[column.dataIndex] || '—' }}</template>
       </template>
       <template #emptyText><a-empty description="暂无资产记录" /></template>
     </a-table>
   </a-card>
+
+  <a-modal
+    v-model:open="batchModalOpen"
+    title="批量修改资产"
+    :confirm-loading="batchBusy"
+    ok-text="确认修改"
+    cancel-text="取消"
+    @ok="submitBatch"
+  >
+    <a-alert
+      type="info"
+      show-icon
+      :message="`将对已选的 ${selectedIds.length} 项资产应用以下字段，留空的字段保持不变。`"
+      style="margin-bottom: 16px"
+    />
+    <a-form layout="vertical">
+      <a-form-item label="资产状态">
+        <a-select v-model:value="batchDraft.status" allow-clear placeholder="不修改">
+          <a-select-option v-for="status in batchStatuses" :key="status" :value="status">{{
+            status
+          }}</a-select-option>
+        </a-select>
+      </a-form-item>
+      <a-form-item label="使用部门">
+        <a-input v-model:value="batchDraft.department" placeholder="不修改" />
+      </a-form-item>
+      <a-form-item label="使用人">
+        <a-input v-model:value="batchDraft.owner" placeholder="不修改" />
+      </a-form-item>
+      <a-form-item label="存放位置">
+        <a-input v-model:value="batchDraft.location" placeholder="不修改" />
+      </a-form-item>
+    </a-form>
+  </a-modal>
 </template>

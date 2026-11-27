@@ -28,6 +28,7 @@ async function startServer(port, dataFile) {
       HOST: '127.0.0.1',
       PORT: String(port),
       DATA_FILE: dataFile,
+      ALLOW_FILE_STORAGE: '1',
       ADMIN_PASSWORD: 'test-password',
     },
     stdio: 'ignore',
@@ -188,6 +189,109 @@ test('authenticated API persists JSON data across server restarts', async () => 
     assert.deepEqual((await finalState.json()).assets, [])
   } finally {
     await stopServer(running.child)
+    await rm(dataDirectory, { recursive: true, force: true })
+  }
+})
+
+test('admin password change persists, drops other sessions and hides the hash', async () => {
+  const dataDirectory = await mkdtemp(join(tmpdir(), 'zcadmin-admin-password-'))
+  const dataFile = join(dataDirectory, 'site-data.json')
+  const port = await findPort()
+  const running = await startServer(port, dataFile)
+
+  const NEW_PASSWORD = 'zcadmin-Strong-2026'
+
+  async function changePassword(cookie, body) {
+    return fetch(`${running.baseUrl}/api/admin/password`, {
+      method: 'POST',
+      headers: { Cookie: cookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+  }
+
+  async function loginWith(password) {
+    return fetch(`${running.baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'admin', password }),
+    })
+  }
+
+  try {
+    const anonymous = await fetch(`${running.baseUrl}/api/admin/security`)
+    assert.equal(anonymous.status, 401)
+
+    const currentCookie = await login(running.baseUrl)
+    const otherCookie = await login(running.baseUrl)
+
+    const before = await (
+      await fetch(`${running.baseUrl}/api/admin/security`, { headers: { Cookie: currentCookie } })
+    ).json()
+    assert.equal(before.hasCustomPassword, false, '初始状态应沿用环境变量密码')
+    assert.equal(before.minLength, 8)
+
+    assert.equal(
+      (await changePassword(currentCookie, { currentPassword: 'wrong', newPassword: NEW_PASSWORD })).status,
+      400,
+    )
+    assert.equal(
+      (await changePassword(currentCookie, { currentPassword: 'test-password', newPassword: 'short' })).status,
+      400,
+    )
+    assert.equal(
+      (
+        await changePassword(currentCookie, {
+          currentPassword: 'test-password',
+          newPassword: 'test-password',
+        })
+      ).status,
+      400,
+    )
+
+    const changed = await changePassword(currentCookie, {
+      currentPassword: 'test-password',
+      newPassword: NEW_PASSWORD,
+    })
+    assert.equal(changed.status, 200)
+    assert.equal((await changed.json()).revokedSessions, 1, '另一台设备应被踢下线')
+
+    // 当前会话保留，其他会话立即失效
+    assert.equal((await fetch(`${running.baseUrl}/api/state`, { headers: { Cookie: currentCookie } })).status, 200)
+    assert.equal((await fetch(`${running.baseUrl}/api/state`, { headers: { Cookie: otherCookie } })).status, 401)
+
+    const state = await (await fetch(`${running.baseUrl}/api/state`, { headers: { Cookie: currentCookie } })).json()
+    assert.equal('adminCredentials' in state, false, '下发 state 不能包含管理员密码哈希')
+
+    const after = await (
+      await fetch(`${running.baseUrl}/api/admin/security`, { headers: { Cookie: currentCookie } })
+    ).json()
+    assert.equal(after.hasCustomPassword, true)
+    assert.ok(after.updatedAt)
+
+    assert.equal((await loginWith('test-password')).status, 401, '旧密码必须失效')
+    assert.equal((await loginWith(NEW_PASSWORD)).status, 200)
+  } finally {
+    await stopServer(running.child)
+  }
+
+  // 重启后新密码依然有效（已落库，不再依赖环境变量）
+  const restartedPort = await findPort()
+  const restarted = await startServer(restartedPort, dataFile)
+  try {
+    const newPasswordLogin = await fetch(`http://127.0.0.1:${restartedPort}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'admin', password: NEW_PASSWORD }),
+    })
+    assert.equal(newPasswordLogin.status, 200)
+    const envPasswordLogin = await fetch(`http://127.0.0.1:${restartedPort}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'admin', password: 'test-password' }),
+    })
+    assert.equal(envPasswordLogin.status, 401)
+  } finally {
+    await stopServer(restarted.child)
     await rm(dataDirectory, { recursive: true, force: true })
   }
 })

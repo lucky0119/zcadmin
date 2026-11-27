@@ -5,14 +5,18 @@ import { authApi } from '../../services/authApi'
 import {
   assetApi,
   assetLoanLogApi,
+  auditLogApi,
   getServerState,
   getUserState,
+  notificationApi,
   softwareAssetApi,
   virtualAssetApi,
   type Asset,
   type AssetLoanAction,
   type AssetLoanLog,
   type AssetStatus,
+  type AuditLog,
+  type NotificationPreferences,
   type SoftwareAsset,
   type VirtualAsset,
 } from '../../services/assetApi'
@@ -39,6 +43,7 @@ import {
   moduleFieldsForClass,
   sectionTitleKeys,
   statuses,
+  withCellHierarchy,
   type AssetCategory,
   type AssetClass,
   type AssetColumnClass,
@@ -59,6 +64,13 @@ export function createAssetWorkspace() {
   const loanRequests = ref<LoanRequest[]>([])
   const softwareAssets = ref<SoftwareAsset[]>([])
   const virtualAssets = ref<VirtualAsset[]>([])
+  const auditLogs = ref<AuditLog[]>([])
+  const notificationPreferences = reactive<NotificationPreferences>({
+    enabled: false,
+    webhookUrl: '',
+    daysBefore: 7,
+    lastSentDate: '',
+  })
   const currentUser = ref<{ role: 'admin' | 'manager' | 'user'; username: string }>({
     role: 'admin',
     username: 'admin',
@@ -322,25 +334,54 @@ export function createAssetWorkspace() {
   const columnOptions = computed(() =>
     moduleFields.value.map((field) => ({ label: field.label, value: field.key })),
   )
-  const moduleColumns = computed(() => {
-    const visible = new Set(visibleColumnsByClass[assetColumnClass.value])
-    return [
+  const moduleColumns = computed(() =>
+    withCellHierarchy([
       ...moduleFields.value
-        .filter((field) => visible.has(field.key))
+        .filter((field) => visibleColumnsByClass[assetColumnClass.value].includes(field.key))
         .map((field) => ({ title: field.label, dataIndex: field.key, key: field.key })),
-      { title: '操作', key: 'actions', fixed: 'right' as const, width: 130 },
-    ]
-  })
+      { title: '操作', key: 'actions', fixed: 'right' as const, width: 110 },
+    ]),
+  )
   const assetFields = computed<AssetField[]>(() =>
     buildAssetFormFields(editingClass.value, Boolean(editingId.value)),
   )
 
+  /**
+   * 新增列上线时，老用户已保存的列偏好里不含该列，会导致功能"隐身"。
+   * 这里做一次性补齐：只补本次新增的列，不动用户自己隐藏过的历史列；
+   * 迁移标记落在 localStorage，用户补齐后再主动隐藏不会被反复恢复。
+   * v4：CPU 性能列改为默认显示。v3 只补过一次，且当时不会写回服务端，
+   * 导致「服务器设备」等服务端偏好里仍缺该列——升 v4 让已跑过 v3 的环境再补一次。
+   */
+  const COLUMN_MIGRATION_KEY = 'zcadmin.columnMigration.v4'
+  const NEW_COLUMNS_V4 = ['cpuScore'] as const
+
   function applyColumnPreferences(values: Record<string, string[]>) {
+    let migrated = true
+    try {
+      migrated = localStorage.getItem(COLUMN_MIGRATION_KEY) === '1'
+    } catch {
+      // 隐私模式下 localStorage 不可用，按已迁移处理，避免抛错影响渲染
+      migrated = true
+    }
     for (const assetClass of ['hardware', 'network', 'server'] as const) {
       const selected = values[assetClass]
       if (!Array.isArray(selected)) continue
       const allowed = new Set(moduleFieldsForClass(assetClass).map((field) => field.key))
-      visibleColumnsByClass[assetClass] = selected.filter((key) => allowed.has(key))
+      const next = selected.filter((key) => allowed.has(key))
+      if (!migrated) {
+        for (const key of NEW_COLUMNS_V4) {
+          if (allowed.has(key) && !next.includes(key)) next.push(key)
+        }
+      }
+      visibleColumnsByClass[assetClass] = next
+    }
+    if (!migrated) {
+      try {
+        localStorage.setItem(COLUMN_MIGRATION_KEY, '1')
+      } catch {
+        // 忽略配额/隐私模式写入失败
+      }
     }
   }
 
@@ -385,8 +426,10 @@ export function createAssetWorkspace() {
         virtualAssets.value = state.virtualAssets ?? []
         Object.assign(displayPreferences, state.displayPreferences)
         Object.assign(sitePreferences, state.sitePreferences)
+        if (state.notificationPreferences) Object.assign(notificationPreferences, state.notificationPreferences)
         applyColumnPreferences(state.assetColumnPreferences)
         loanRequests.value = await loanRequestApi.list()
+        await loadAuditLogs()
       } else {
         const state = await getUserState()
         assets.value = state.assets
@@ -416,6 +459,29 @@ export function createAssetWorkspace() {
     } catch (error) {
       void message.error(error instanceof Error ? error.message : '刷新虚拟资产失败')
     }
+  }
+
+  async function loadAuditLogs() {
+    try {
+      auditLogs.value = await auditLogApi.list()
+    } catch {
+      // 审计日志属于辅助信息，拉取失败不影响主流程
+    }
+  }
+
+  async function batchUpdateAssets(
+    ids: string[],
+    patch: Partial<Pick<Asset, 'status' | 'department' | 'owner' | 'location'>>,
+  ) {
+    const result = await assetApi.batchUpdate(ids, patch)
+    assets.value = result.assets
+    await loadAuditLogs()
+    return result.count
+  }
+
+  async function testNotification() {
+    const result = await notificationApi.test()
+    return result
   }
 
   // ---- 领用申请（普通用户） ----
@@ -543,6 +609,17 @@ export function createAssetWorkspace() {
     loanTab.value = 'logs'
   }
 
+  /** 待办入口：跳转到领用归还页并定位到指定页签 / 筛选条件 */
+  function focusLoanTodo(
+    tab: 'records' | 'approve',
+    filter: 'all' | 'available' | 'on-loan' | 'overdue' | 'repair' = 'all',
+  ) {
+    setSection('loans')
+    loanTab.value = tab
+    loanFilter.value = filter
+    loanSearch.value = ''
+  }
+
   function setAssetCategory(category: string | number) {
     if (
       category !== 'all' &&
@@ -557,6 +634,14 @@ export function createAssetWorkspace() {
   }
 
   // ---- 资产增删改 ----
+  /** 重置表单草稿：必须先删除全部旧键再赋值，否则上次的可选字段（借用人、品牌等）会残留到下一次新增 */
+  function resetAssetDraft(next: Asset) {
+    for (const key of Object.keys(assetDraft)) {
+      delete (assetDraft as unknown as Record<string, unknown>)[key]
+    }
+    Object.assign(assetDraft, next)
+  }
+
   function openCreateAsset() {
     const assetClass: AssetClass =
       activeSection.value === 'assets' && assetCategory.value !== 'all'
@@ -568,7 +653,7 @@ export function createAssetWorkspace() {
             : 'hardware'
     editingId.value = null
     editingClass.value = assetClass
-    Object.assign(assetDraft, createEmptyAsset(assetClass))
+    resetAssetDraft(createEmptyAsset(assetClass))
     assetDraft.id = `${assetClass === 'network' ? 'NET' : assetClass === 'server' ? 'SRV' : 'ZC'}-${new Date().getFullYear()}-${String(Date.now()).slice(-5)}`
     assetModalOpen.value = true
   }
@@ -587,7 +672,7 @@ export function createAssetWorkspace() {
       asset.assetClass === 'network' || asset.assetClass === 'server'
         ? asset.assetClass
         : 'hardware'
-    Object.assign(assetDraft, createEmptyAsset(editingClass.value), asset)
+    resetAssetDraft(asset)
     assetModalOpen.value = true
   }
 
@@ -604,9 +689,31 @@ export function createAssetWorkspace() {
       void message.warning('请填写资产编号和资产名称')
       return
     }
+    // 与服务端 isAsset 校验保持同步：编号/名称/类别/采购日期属识别台账记录的必填项，
+    // 前端先拦下并给出具体字段提示，避免只收到「资产数据格式无效」。
+    // 存放位置、负责人刻意不设必填：公共设备常常没有固定使用人，强制填写会拦住正常登记。
+    if (!String(assetDraft.category ?? '').trim()) {
+      void message.warning('请选择资产类别')
+      return
+    }
+    if (!String(assetDraft.purchaseDate ?? '').trim()) {
+      void message.warning('请选择采购日期')
+      return
+    }
     if (assets.value.some((item) => item.id === assetDraft.id && item.id !== editingId.value)) {
       void message.warning('资产编号已存在，请更换编号')
       return
+    }
+    // 序列号查重：重复即视为重复入库，提示已有资产当前在库
+    const serialNumber = assetDraft.serialNumber?.trim()
+    if (serialNumber) {
+      const duplicate = assets.value.find(
+        (item) => item.serialNumber?.trim() === serialNumber && item.id !== editingId.value,
+      )
+      if (duplicate) {
+        void message.warning(`序列号已存在：${duplicate.name}（${duplicate.id}）当前在库`)
+        return
+      }
     }
     if (!Number.isFinite(assetDraft.price) || assetDraft.price < 0) {
       void message.warning('请输入有效的采购金额')
@@ -765,6 +872,8 @@ export function createAssetWorkspace() {
     loanRequests,
     softwareAssets,
     virtualAssets,
+    auditLogs,
+    notificationPreferences,
     currentUser,
     isAdmin,
     canManage,
@@ -825,8 +934,12 @@ export function createAssetWorkspace() {
     loadData,
     refreshSoftware,
     refreshVirtual,
+    loadAuditLogs,
+    batchUpdateAssets,
+    testNotification,
     setSection,
     openLoanLogs,
+    focusLoanTodo,
     setAssetCategory,
     openCreateAsset,
     updateDraftClass,

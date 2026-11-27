@@ -3,10 +3,11 @@ import { categoryColumns, formatCurrency } from '../helpers'
 import { useWorkspace } from '../useWorkspace'
 
 const ws = useWorkspace()
+defineProps<{ embedded?: boolean }>()
 </script>
 
 <template>
-  <div class="content-heading">
+  <div v-if="!embedded" class="content-heading">
     <div>
       <h1>分类管理</h1>
       <p>按管理办法的三类资产汇总数量、状态与价值。</p>

@@ -2,18 +2,28 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { message, Modal } from 'ant-design-vue'
 import {
+  BellOutlined,
+  BgColorsOutlined,
   CloudDownloadOutlined,
   CloudUploadOutlined,
+  DatabaseOutlined,
   DeleteOutlined,
-  DesktopOutlined,
   FileExcelOutlined,
+  LockOutlined,
   LogoutOutlined,
   SafetyCertificateOutlined,
+  ShopOutlined,
+  TeamOutlined,
+  UploadOutlined,
   UserOutlined,
 } from '@ant-design/icons-vue'
 import { useRouter } from 'vue-router'
 import { authApi } from '../services/authApi'
 import { assetStorageApi } from '../services/assetApi'
+import { apiRequest } from '../services/apiClient'
+import NotificationSettings from './NotificationSettings.vue'
+import FeishuSettings from './FeishuSettings.vue'
+import SecuritySettings from './SecuritySettings.vue'
 import { exportSnapshotXlsx, parseSnapshotFromXlsx } from '../services/xlsxBackup'
 import { userApi, type ManagedRole, type ManagedUser } from '../services/userApi'
 import {
@@ -33,6 +43,30 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ reload: [] }>()
 const router = useRouter()
+
+type SettingsKey = 'site' | 'security' | 'users' | 'integration' | 'data' | 'appearance'
+
+const allSections: Array<{
+  key: SettingsKey
+  label: string
+  desc: string
+  icon: unknown
+  adminOnly?: boolean
+}> = [
+  { key: 'site', label: '站点信息', desc: '标题、Logo 与管理员名称', icon: ShopOutlined },
+  { key: 'security', label: '安全设置', desc: '管理员密码与登录方式', icon: LockOutlined, adminOnly: true },
+  { key: 'users', label: '用户与权限', desc: '账号、角色与访问范围', icon: TeamOutlined, adminOnly: true },
+  { key: 'integration', label: '通知与集成', desc: '到期提醒、飞书领用', icon: BellOutlined },
+  { key: 'data', label: '数据管理', desc: '备份、导入与清空', icon: DatabaseOutlined },
+  { key: 'appearance', label: '界面偏好', desc: '主题与界面密度', icon: BgColorsOutlined },
+]
+
+const isAdmin = computed(() => props.role === 'admin')
+const sections = computed(() => allSections.filter((item) => !item.adminOnly || isAdmin.value))
+const activeSection = ref<SettingsKey>('site')
+const storageLabel = ref('服务端数据库')
+const storageTone = ref<'green' | 'orange'>('green')
+
 const users = ref<ManagedUser[]>([])
 const userBusy = ref(false)
 const userDraft = reactive<{
@@ -52,6 +86,7 @@ const roleLabel = computed(() => {
   if (props.role === 'manager') return '资产管理员'
   return '普通用户'
 })
+const accountInitial = computed(() => (props.username ?? 'admin').slice(0, 1).toUpperCase())
 const preferenceError = ref('')
 const backupBusy = ref(false)
 const siteDraft = reactive({ ...sitePreferences })
@@ -65,12 +100,29 @@ const theme = computed({
 })
 
 onMounted(async () => {
+  void loadStorageInfo()
   preferenceError.value = (await displayPreferencesApi.load()) ?? ''
   const siteError = await sitePreferencesApi.load()
   if (siteError) void message.error(siteError)
   Object.assign(siteDraft, sitePreferences)
-  await loadUsers()
+  if (isAdmin.value) await loadUsers()
 })
+
+async function loadStorageInfo() {
+  try {
+    const health = await apiRequest<{ storage?: string }>('/api/health')
+    if (health.storage === 'file') {
+      storageLabel.value = 'JSON 数据文件（开发模式）'
+      storageTone.value = 'orange'
+    } else {
+      storageLabel.value = 'MySQL 数据库'
+      storageTone.value = 'green'
+    }
+  } catch {
+    storageLabel.value = '服务端存储'
+    storageTone.value = 'orange'
+  }
+}
 
 async function loadUsers() {
   try {
@@ -133,6 +185,23 @@ async function saveSiteSettings() {
   } catch (error) {
     void message.error(error instanceof Error ? error.message : '保存站点设置失败')
   }
+}
+
+function beforeLogoUpload(file: File) {
+  if (!file.type.startsWith('image/')) {
+    void message.error('请选择图片文件')
+    return false
+  }
+  if (file.size > 2 * 1024 * 1024) {
+    void message.error('Logo 图片不能超过 2MB')
+    return false
+  }
+  const reader = new FileReader()
+  reader.onload = () => {
+    siteDraft.logoDataUrl = String(reader.result || '')
+  }
+  reader.readAsDataURL(file)
+  return false
 }
 
 async function updatePreferences(change: Partial<{ theme: ThemeMode; density: DisplayDensity }>) {
@@ -261,224 +330,547 @@ async function logout() {
 </script>
 
 <template>
-  <div class="settings-page">
-    <div class="settings-page-heading">
-      <div>
+  <div class="settings-shell">
+    <header class="settings-hero">
+      <div class="settings-hero-text">
         <h1>系统设置</h1>
-        <p>管理站点信息、用户账号、服务器数据与界面偏好。</p>
+        <p>站点信息、账号安全、用户权限、通知集成与数据备份，都在这一页。</p>
       </div>
-      <a-tag color="green"><SafetyCertificateOutlined /> 数据保存在 MySQL 数据库</a-tag>
-    </div>
+      <a-tag :color="storageTone" class="settings-hero-tag">
+        <SafetyCertificateOutlined />
+        {{ storageLabel }}
+      </a-tag>
+    </header>
 
     <a-alert
       v-if="preferenceError"
       type="warning"
       show-icon
       closable
+      class="settings-banner"
       :message="preferenceError"
       description="当前使用默认显示设置。选择新的偏好后会覆盖无效配置。"
       @close="preferenceError = ''"
     />
 
-    <a-row :gutter="[16, 16]">
-      <a-col :xs="24" :xl="16">
-        <a-card title="站点信息" :bordered="false">
-          <a-form layout="vertical">
-            <a-row :gutter="16">
-              <a-col :xs="24" :sm="12">
-                <a-form-item label="网站标题" required>
-                  <a-input
-                    v-model:value="siteDraft.siteTitle"
-                    :maxlength="50"
-                    placeholder="请输入网站标题"
-                  />
-                </a-form-item>
-              </a-col>
-              <a-col :xs="24" :sm="12">
-                <a-form-item label="管理员显示名称" required>
-                  <a-input
-                    v-model:value="siteDraft.adminDisplayName"
-                    :maxlength="30"
-                    placeholder="请输入管理员显示名称"
-                  />
-                </a-form-item>
-              </a-col>
-            </a-row>
-            <a-button type="primary" @click="saveSiteSettings">保存站点设置</a-button>
-          </a-form>
-        </a-card>
-
-        <a-card title="用户管理" :bordered="false" class="settings-card-gap">
-          <template #extra><UserOutlined /></template>
-          <a-typography-paragraph type="secondary">
-            资产管理员可维护资产台账并审批领用申请；普通用户仅可查看「领用归还」页面，提交领用申请后由管理员审批。
-          </a-typography-paragraph>
-          <a-form layout="inline" class="user-create-form">
-            <a-form-item
-              ><a-input
-                v-model:value="userDraft.username"
-                placeholder="账号（2-30 字符）"
-                style="width: 170px"
-            /></a-form-item>
-            <a-form-item
-              ><a-input
-                v-model:value="userDraft.displayName"
-                placeholder="姓名"
-                :maxlength="30"
-                style="width: 130px"
-            /></a-form-item>
-            <a-form-item
-              ><a-input-password
-                v-model:value="userDraft.password"
-                placeholder="密码（至少 4 位）"
-                style="width: 160px"
-            /></a-form-item>
-            <a-form-item>
-              <a-select v-model:value="userDraft.role" style="width: 130px">
-                <a-select-option value="user">普通用户</a-select-option>
-                <a-select-option value="manager">资产管理员</a-select-option>
-              </a-select>
-            </a-form-item>
-            <a-form-item
-              ><a-button type="primary" :loading="userBusy" @click="createUser"
-                >添加用户</a-button
-              ></a-form-item
-            >
-          </a-form>
-          <a-table
-            :data-source="users"
-            :pagination="false"
-            row-key="username"
-            size="small"
-            :columns="[
-              { title: '账号', dataIndex: 'username', key: 'username' },
-              { title: '姓名', dataIndex: 'displayName', key: 'displayName' },
-              { title: '角色', key: 'role', width: 110 },
-              { title: '操作', key: 'actions', width: 80 },
-            ]"
+    <div class="settings-layout">
+      <aside class="settings-side">
+        <nav class="settings-nav" aria-label="设置分组">
+          <button
+            v-for="item in sections"
+            :key="item.key"
+            type="button"
+            class="settings-nav-item"
+            :class="{ 'is-active': activeSection === item.key }"
+            @click="activeSection = item.key"
           >
-            <template #bodyCell="{ column, record }">
-              <template v-if="column.key === 'role'">
-                <a-tag :color="record.role === 'manager' ? 'blue' : 'default'">{{
-                  roleLabels[record.role as ManagedRole] ?? '普通用户'
-                }}</a-tag>
-              </template>
-              <template v-else-if="column.key === 'actions'">
-                <a-button type="link" danger size="small" @click="confirmRemoveUser(record)"
-                  >删除</a-button
-                >
-              </template>
-            </template>
-            <template #emptyText>暂无普通用户，添加后用户即可登录提交领用申请</template>
-          </a-table>
-        </a-card>
+            <span class="settings-nav-icon"><component :is="item.icon" /></span>
+            <span class="settings-nav-body">
+              <span class="settings-nav-title">{{ item.label }}</span>
+              <span class="settings-nav-desc">{{ item.desc }}</span>
+            </span>
+          </button>
+        </nav>
+      </aside>
 
-        <a-card title="服务器数据管理" :bordered="false" class="settings-card-gap">
-          <template #extra><CloudDownloadOutlined /></template>
-          <a-descriptions bordered size="small" :column="{ xs: 1, sm: 2 }">
-            <a-descriptions-item label="资产记录">{{ props.assetCount }}</a-descriptions-item>
-            <a-descriptions-item label="借还日志">{{ props.logCount }}</a-descriptions-item>
-          </a-descriptions>
-          <a-space wrap class="settings-actions">
-            <a-button type="primary" :loading="backupBusy" @click="exportData">
-              <template #icon><CloudDownloadOutlined /></template>
-              导出 JSON 备份
-            </a-button>
-            <a-button :loading="backupBusy" @click="exportDataXlsx">
-              <template #icon><FileExcelOutlined /></template>
-              导出 xlsx
-            </a-button>
-            <a-upload
-              accept=".json,application/json"
-              :show-upload-list="false"
-              :before-upload="importData"
-              :disabled="backupBusy"
-            >
-              <a-tooltip title="导入 JSON 备份（完整替换当前数据）">
-                <a-button :loading="backupBusy">
-                  <template #icon><CloudUploadOutlined /></template>
-                  导入 JSON
-                </a-button>
-              </a-tooltip>
-            </a-upload>
-            <a-upload
-              accept=".xlsx,.xls"
-              :show-upload-list="false"
-              :before-upload="importDataXlsx"
-              :disabled="backupBusy"
-            >
-              <a-tooltip title="导入 xlsx 备份（完整替换当前数据）">
-                <a-button :loading="backupBusy">
-                  <template #icon><FileExcelOutlined /></template>
-                  导入 xlsx
-                </a-button>
-              </a-tooltip>
-            </a-upload>
-            <a-button danger :disabled="backupBusy" @click="confirmReset">
-              <template #icon><DeleteOutlined /></template>
-              清空资产数据
-            </a-button>
-          </a-space>
-          <a-alert
-            class="settings-safety-note"
-            type="info"
-            show-icon
-            message="资产、借还记录和站点设置保存在 MySQL 数据库中。导入备份将完整替换当前数据，请定期导出备份。"
-          />
-        </a-card>
+      <div class="settings-main">
+        <!-- 站点信息 -->
+        <section v-show="activeSection === 'site'" class="settings-section">
+          <a-card title="站点信息" :bordered="false">
+            <template #extra><ShopOutlined /></template>
+            <a-form layout="vertical">
+              <a-row :gutter="16">
+                <a-col :xs="24" :sm="12">
+                  <a-form-item label="网站标题" required>
+                    <a-input
+                      v-model:value="siteDraft.siteTitle"
+                      :maxlength="50"
+                      placeholder="请输入网站标题"
+                    />
+                  </a-form-item>
+                </a-col>
+                <a-col :xs="24" :sm="12">
+                  <a-form-item label="管理员显示名称" required>
+                    <a-input
+                      v-model:value="siteDraft.adminDisplayName"
+                      :maxlength="30"
+                      placeholder="请输入管理员显示名称"
+                    />
+                  </a-form-item>
+                </a-col>
+              </a-row>
+              <a-form-item label="站点 Logo">
+                <a-space wrap>
+                  <img
+                    v-if="siteDraft.logoDataUrl"
+                    class="settings-logo-preview"
+                    :src="siteDraft.logoDataUrl"
+                    alt="Logo 预览"
+                  />
+                  <a-upload
+                    :before-upload="beforeLogoUpload"
+                    :show-upload-list="false"
+                    accept="image/*"
+                  >
+                    <a-button><template #icon><UploadOutlined /></template>上传 Logo</a-button>
+                  </a-upload>
+                  <a-button v-if="siteDraft.logoDataUrl" type="text" @click="siteDraft.logoDataUrl = ''"
+                    >恢复默认</a-button
+                  >
+                  <span class="settings-hint">建议 PNG/SVG，不超过 2MB；上传后需保存站点设置才生效。</span>
+                </a-space>
+              </a-form-item>
+              <a-button type="primary" @click="saveSiteSettings">保存站点设置</a-button>
+            </a-form>
+          </a-card>
+        </section>
 
-        <a-card title="显示偏好" :bordered="false" class="settings-card-gap">
-          <template #extra><DesktopOutlined /></template>
-          <a-form layout="inline">
-            <a-form-item label="主题">
-              <a-radio-group v-model:value="theme" button-style="solid">
-                <a-radio-button value="light">浅色</a-radio-button>
-                <a-radio-button value="dark">深色</a-radio-button>
-              </a-radio-group>
-            </a-form-item>
-            <a-form-item label="界面密度">
-              <a-radio-group v-model:value="density" button-style="solid">
-                <a-radio-button value="comfortable">标准</a-radio-button>
-                <a-radio-button value="compact">紧凑</a-radio-button>
-              </a-radio-group>
-            </a-form-item>
-          </a-form>
-        </a-card>
-      </a-col>
-
-      <a-col :xs="24" :xl="8">
-        <a-card title="当前账号" :bordered="false">
-          <template #extra><UserOutlined /></template>
-          <div class="settings-profile">
-            <a-avatar :size="56">{{
-              (props.username ?? 'admin').slice(0, 1).toUpperCase()
-            }}</a-avatar>
-            <div>
-              <strong>{{ props.username ?? 'admin' }}</strong>
-              <div>
-                <a-tag color="blue">{{ roleLabel }}</a-tag>
+        <!-- 安全设置 -->
+        <section v-show="activeSection === 'security'" class="settings-section">
+          <a-card title="当前账号" :bordered="false">
+            <template #extra><UserOutlined /></template>
+            <div class="settings-account">
+              <a-avatar :size="52" class="settings-account-avatar">{{ accountInitial }}</a-avatar>
+              <div class="settings-account-body">
+                <strong>{{ props.username ?? 'admin' }}</strong>
+                <div class="settings-account-meta">
+                  <a-tag color="blue">{{ roleLabel }}</a-tag>
+                  <a-badge status="success" text="已登录" />
+                </div>
               </div>
+              <a-button danger @click="logout">
+                <template #icon><LogoutOutlined /></template>
+                退出登录
+              </a-button>
             </div>
-          </div>
-          <a-descriptions :column="1" class="settings-profile-meta">
-            <a-descriptions-item label="登录状态">
-              <a-badge status="success" text="已登录" />
-            </a-descriptions-item>
-            <a-descriptions-item label="认证方式">HttpOnly 服务端会话</a-descriptions-item>
-            <a-descriptions-item label="数据存储">MySQL 数据库</a-descriptions-item>
-          </a-descriptions>
-          <a-alert
-            type="warning"
-            show-icon
-            message="服务端会话认证"
-            description="系统管理员账号固定为 admin，密码由服务器环境变量 ADMIN_PASSWORD 配置。"
-          />
-          <a-button class="settings-logout" danger @click="logout">
-            <template #icon><LogoutOutlined /></template>
-            退出当前账号
-          </a-button>
-        </a-card>
-      </a-col>
-    </a-row>
+            <a-descriptions :column="{ xs: 1, sm: 3 }" size="small" class="settings-account-facts">
+              <a-descriptions-item label="认证方式">HttpOnly 服务端会话</a-descriptions-item>
+              <a-descriptions-item label="登录账号">admin（固定）</a-descriptions-item>
+              <a-descriptions-item label="数据存储">{{ storageLabel }}</a-descriptions-item>
+            </a-descriptions>
+          </a-card>
+
+          <SecuritySettings />
+        </section>
+
+        <!-- 用户与权限 -->
+        <section v-show="activeSection === 'users'" class="settings-section">
+          <a-card title="用户管理" :bordered="false">
+            <template #extra><TeamOutlined /></template>
+            <a-typography-paragraph type="secondary">
+              资产管理员可维护资产台账并审批领用申请；普通用户仅可查看「领用归还」页面，提交领用申请后由管理员审批。
+            </a-typography-paragraph>
+            <a-form layout="inline" class="user-create-form">
+              <a-form-item
+                ><a-input
+                  v-model:value="userDraft.username"
+                  placeholder="账号（2-30 字符）"
+                  style="width: 170px"
+              /></a-form-item>
+              <a-form-item
+                ><a-input
+                  v-model:value="userDraft.displayName"
+                  placeholder="姓名"
+                  :maxlength="30"
+                  style="width: 130px"
+              /></a-form-item>
+              <a-form-item
+                ><a-input-password
+                  v-model:value="userDraft.password"
+                  placeholder="密码（至少 4 位）"
+                  style="width: 160px"
+              /></a-form-item>
+              <a-form-item>
+                <a-select v-model:value="userDraft.role" style="width: 130px">
+                  <a-select-option value="user">普通用户</a-select-option>
+                  <a-select-option value="manager">资产管理员</a-select-option>
+                </a-select>
+              </a-form-item>
+              <a-form-item
+                ><a-button type="primary" :loading="userBusy" @click="createUser"
+                  >添加用户</a-button
+                ></a-form-item
+              >
+            </a-form>
+            <a-table
+              :data-source="users"
+              :pagination="false"
+              row-key="username"
+              size="small"
+              :scroll="{ x: 'max-content' }"
+              :columns="[
+                { title: '账号', dataIndex: 'username', key: 'username' },
+                { title: '姓名', dataIndex: 'displayName', key: 'displayName' },
+                { title: '角色', key: 'role', width: 110 },
+                { title: '操作', key: 'actions', width: 80 },
+              ]"
+            >
+              <template #bodyCell="{ column, record }">
+                <template v-if="column.key === 'role'">
+                  <a-tag :color="record.role === 'manager' ? 'blue' : 'default'">{{
+                    roleLabels[record.role as ManagedRole] ?? '普通用户'
+                  }}</a-tag>
+                </template>
+                <template v-else-if="column.key === 'actions'">
+                  <a-button type="link" danger size="small" @click="confirmRemoveUser(record)"
+                    >删除</a-button
+                  >
+                </template>
+              </template>
+              <template #emptyText>暂无普通用户，添加后用户即可登录提交领用申请</template>
+            </a-table>
+          </a-card>
+        </section>
+
+        <!-- 通知与集成 -->
+        <section v-show="activeSection === 'integration'" class="settings-section">
+          <NotificationSettings @reload="emit('reload')" />
+          <FeishuSettings />
+        </section>
+
+        <!-- 数据管理 -->
+        <section v-show="activeSection === 'data'" class="settings-section">
+          <a-card title="服务器数据管理" :bordered="false">
+            <template #extra><CloudDownloadOutlined /></template>
+            <a-descriptions bordered size="small" :column="{ xs: 1, sm: 2 }">
+              <a-descriptions-item label="资产记录">{{ props.assetCount }}</a-descriptions-item>
+              <a-descriptions-item label="借还日志">{{ props.logCount }}</a-descriptions-item>
+            </a-descriptions>
+            <a-space wrap class="settings-actions">
+              <a-button type="primary" :loading="backupBusy" @click="exportData">
+                <template #icon><CloudDownloadOutlined /></template>
+                导出 JSON 备份
+              </a-button>
+              <a-button :loading="backupBusy" @click="exportDataXlsx">
+                <template #icon><FileExcelOutlined /></template>
+                导出 xlsx
+              </a-button>
+              <a-upload
+                accept=".json,application/json"
+                :show-upload-list="false"
+                :before-upload="importData"
+                :disabled="backupBusy"
+              >
+                <a-tooltip title="导入 JSON 备份（完整替换当前数据）">
+                  <a-button :loading="backupBusy">
+                    <template #icon><CloudUploadOutlined /></template>
+                    导入 JSON
+                  </a-button>
+                </a-tooltip>
+              </a-upload>
+              <a-upload
+                accept=".xlsx,.xls"
+                :show-upload-list="false"
+                :before-upload="importDataXlsx"
+                :disabled="backupBusy"
+              >
+                <a-tooltip title="导入 xlsx 备份（完整替换当前数据）">
+                  <a-button :loading="backupBusy">
+                    <template #icon><FileExcelOutlined /></template>
+                    导入 xlsx
+                  </a-button>
+                </a-tooltip>
+              </a-upload>
+              <a-button danger :disabled="backupBusy" @click="confirmReset">
+                <template #icon><DeleteOutlined /></template>
+                清空资产数据
+              </a-button>
+            </a-space>
+            <a-alert
+              class="settings-safety-note"
+              type="info"
+              show-icon
+              :message="`资产、借还记录和站点设置保存在 ${storageLabel} 中。导入备份将完整替换当前数据，请定期导出备份。`"
+            />
+          </a-card>
+        </section>
+
+        <!-- 界面偏好 -->
+        <section v-show="activeSection === 'appearance'" class="settings-section">
+          <a-card title="显示偏好" :bordered="false">
+            <template #extra><BgColorsOutlined /></template>
+            <a-form layout="vertical">
+              <a-form-item label="主题">
+                <a-radio-group v-model:value="theme" button-style="solid">
+                  <a-radio-button value="light">浅色</a-radio-button>
+                  <a-radio-button value="dark">深色</a-radio-button>
+                </a-radio-group>
+              </a-form-item>
+              <a-form-item label="界面密度">
+                <a-radio-group v-model:value="density" button-style="solid">
+                  <a-radio-button value="comfortable">标准</a-radio-button>
+                  <a-radio-button value="compact">紧凑</a-radio-button>
+                </a-radio-group>
+              </a-form-item>
+            </a-form>
+            <p class="settings-hint">偏好保存在服务端，换设备登录后依然生效。</p>
+          </a-card>
+        </section>
+      </div>
+    </div>
   </div>
 </template>
+
+<style scoped>
+.settings-shell {
+  --settings-panel: #ffffff;
+  --settings-border: rgba(5, 5, 5, 0.06);
+  --settings-text: rgba(0, 0, 0, 0.88);
+  --settings-text-secondary: rgba(0, 0, 0, 0.45);
+  --settings-hover: rgba(0, 0, 0, 0.035);
+  --settings-active-bg: #e8f3ff;
+  --settings-active-fg: #1677ff;
+
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  color: var(--settings-text);
+}
+
+.settings-hero {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.settings-hero-text h1 {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: -0.2px;
+}
+
+.settings-hero-text p {
+  margin: 6px 0 0;
+  font-size: 13px;
+  color: var(--settings-text-secondary);
+}
+
+.settings-hero-tag {
+  margin-inline-end: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.settings-banner {
+  margin-bottom: 0;
+}
+
+.settings-layout {
+  display: grid;
+  grid-template-columns: 232px minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+
+.settings-side {
+  position: sticky;
+  top: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.settings-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px;
+  background: var(--settings-panel);
+  border: 1px solid var(--settings-border);
+  border-radius: 12px;
+}
+
+.settings-nav-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 10px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.18s ease;
+}
+
+.settings-nav-item:hover {
+  background: var(--settings-hover);
+}
+
+.settings-nav-item.is-active {
+  background: var(--settings-active-bg);
+}
+
+.settings-nav-item.is-active::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 50%;
+  height: 18px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  transform: translateY(-50%);
+  background: var(--settings-active-fg);
+}
+
+.settings-nav-icon {
+  display: inline-flex;
+  flex: none;
+  font-size: 15px;
+  color: var(--settings-text-secondary);
+}
+
+.settings-nav-item.is-active .settings-nav-icon,
+.settings-nav-item.is-active .settings-nav-title {
+  color: var(--settings-active-fg);
+}
+
+.settings-nav-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.settings-nav-title {
+  font-size: 13.5px;
+  font-weight: 500;
+  line-height: 1.3;
+}
+
+.settings-nav-desc {
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: var(--settings-text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+
+.settings-main {
+  min-width: 0;
+}
+
+.settings-section {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.settings-section :deep(.settings-card-gap) {
+  margin-top: 0;
+}
+
+.settings-logo-preview {
+  width: 40px;
+  height: 40px;
+  object-fit: contain;
+  border: 1px solid #e3e4ea;
+  border-radius: 6px;
+  padding: 3px;
+  background: #fff;
+}
+
+.settings-hint {
+  color: var(--settings-text-secondary);
+  font-size: 12px;
+}
+
+.settings-account {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.settings-account-avatar {
+  background: #1677ff;
+  flex: none;
+}
+
+.settings-account-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: 1 1 160px;
+  min-width: 0;
+}
+
+.settings-account-body strong {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.settings-account-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.settings-account-facts {
+  margin-top: 16px;
+}
+
+.dark-theme .settings-shell {
+  --settings-panel: #1c1d23;
+  --settings-border: #2b2d36;
+  --settings-text: #e6e7eb;
+  --settings-text-secondary: #8f93a3;
+  --settings-hover: rgba(255, 255, 255, 0.05);
+  --settings-active-bg: rgba(22, 119, 255, 0.18);
+  --settings-active-fg: #5aa2ff;
+}
+
+.dark-theme .settings-logo-preview {
+  border-color: #30323b;
+  background: #14151a;
+}
+
+@media (max-width: 1080px) {
+  .settings-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+  }
+
+  .settings-side {
+    position: static;
+  }
+
+  .settings-nav {
+    flex-direction: row;
+    overflow-x: auto;
+    gap: 6px;
+    padding: 8px;
+    scrollbar-width: none;
+  }
+
+  .settings-nav::-webkit-scrollbar {
+    display: none;
+  }
+
+  .settings-nav-item {
+    width: auto;
+    flex: none;
+    gap: 8px;
+    padding: 7px 12px;
+  }
+
+  .settings-nav-item.is-active::before {
+    display: none;
+  }
+
+  .settings-nav-desc {
+    display: none;
+  }
+
+}
+</style>

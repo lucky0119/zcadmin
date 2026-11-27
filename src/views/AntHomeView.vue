@@ -7,8 +7,9 @@ import { provideWorkspace } from './home/useWorkspace'
 import OverviewSection from './home/sections/OverviewSection.vue'
 import HardwareSection from './home/sections/HardwareSection.vue'
 import LoansSection from './home/sections/LoansSection.vue'
-import CategoriesSection from './home/sections/CategoriesSection.vue'
 import ReportsSection from './home/sections/ReportsSection.vue'
+import AuditSection from './home/sections/AuditSection.vue'
+import LabelPrintSection from './home/sections/LabelPrintSection.vue'
 import PlanSection from './home/sections/PlanSection.vue'
 import AssetFormModal from './home/modals/AssetFormModal.vue'
 import CheckoutModal from './home/modals/CheckoutModal.vue'
@@ -29,7 +30,7 @@ onMounted(ws.loadData)
   <a-layout class="app-shell">
     <a-layout-sider class="app-sidebar" width="236">
       <div class="app-brand">
-        <img class="site-logo" src="/logo.svg" alt="网站 Logo" />
+        <img class="site-logo" :src="ws.sitePreferences.logoDataUrl || '/logo.svg'" alt="网站 Logo" />
         <span>{{ ws.sitePreferences.siteTitle }}</span>
       </div>
 
@@ -51,8 +52,9 @@ onMounted(ws.loadData)
           <a-menu-item key="loans">领用归还</a-menu-item>
           <a-menu-item key="keyboardMouse">键鼠登记</a-menu-item>
           <a-menu-item key="repairs">维修记录</a-menu-item>
-          <a-menu-item key="categories">分类管理</a-menu-item>
           <a-menu-item key="reports">数据报表</a-menu-item>
+          <a-menu-item key="labels">标签打印</a-menu-item>
+          <a-menu-item key="audit">操作审计</a-menu-item>
           <a-menu-item key="plan">资产管理方案</a-menu-item>
 
           <a-menu-item v-if="ws.isAdmin" key="settings">系统设置</a-menu-item>
@@ -115,9 +117,12 @@ onMounted(ws.loadData)
 
         <KeyboardMouseSection v-else-if="ws.activeSection === 'keyboardMouse'" />
 
-        <CategoriesSection v-else-if="ws.activeSection === 'categories'" />
+        <ReportsSection
+          v-else-if="ws.activeSection === 'reports' || ws.activeSection === 'categories'"
+        />
 
-        <ReportsSection v-else-if="ws.activeSection === 'reports'" />
+        <LabelPrintSection v-else-if="ws.activeSection === 'labels'" />
+        <AuditSection v-else-if="ws.activeSection === 'audit'" />
 
         <PlanSection v-else-if="ws.activeSection === 'plan'" />
 

@@ -1,16 +1,59 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { PlusOutlined } from '@ant-design/icons-vue'
 import {
-  formatCurrency,
-  formatDateTime,
-  logColumns,
-  overviewColumns,
-  statusColor,
-} from '../helpers'
+  AuditOutlined,
+  CheckCircleFilled,
+  ClockCircleOutlined,
+  DollarOutlined,
+  PlusOutlined,
+  RightOutlined,
+} from '@ant-design/icons-vue'
+import { formatCurrency, formatDateTime, logColumns, overviewColumns, statusColor } from '../helpers'
 import { useWorkspace } from '../useWorkspace'
 
 const ws = useWorkspace()
+
+/** 待办驱动区：把风险数字变成可点击的行动入口 */
+const todoItems = computed(() => [
+  {
+    key: 'overdue',
+    label: '逾期未还 · 待催还',
+    count: ws.dashboardMetrics.overdueCount,
+    unit: '项',
+    accent: '#d8503f',
+    icon: ClockCircleOutlined,
+    action: () => ws.focusLoanTodo('records', 'overdue'),
+  },
+  {
+    key: 'approval',
+    label: ws.canManage ? '领用申请 · 待审批' : '我的申请 · 待处理',
+    count: ws.canManage ? ws.pendingRequestCount : 0,
+    unit: '条',
+    accent: '#d99118',
+    icon: AuditOutlined,
+    action: () => ws.focusLoanTodo('approve'),
+  },
+  {
+    key: 'dueSoon',
+    label: '即将到期 · 待确认归还',
+    count: ws.dueSoonAssets.length,
+    unit: '项',
+    accent: '#4a7fd1',
+    icon: ClockCircleOutlined,
+    action: () => ws.focusLoanTodo('records', 'on-loan'),
+  },
+  {
+    key: 'renewal',
+    label: '未来一年 · 待续费支出',
+    count: ws.renewalStats.software.count + ws.renewalStats.virtual.count,
+    unit: '项',
+    accent: '#7d6fd9',
+    icon: DollarOutlined,
+    action: () => ws.setSection('virtual'),
+  },
+])
+
+const todoTotal = computed(() => todoItems.value.reduce((sum, item) => sum + item.count, 0))
 
 /** 状态环形图：按 statusRows 顺序计算各段弧长与起始偏移 */
 const DONUT_RADIUS = 45
@@ -46,6 +89,41 @@ const donutSegments = computed(() => {
       >
     </a-space>
   </div>
+
+  <a-card :bordered="false" class="dashboard-todo">
+    <div class="dashboard-todo-heading">
+      <h2>需要你处理</h2>
+      <span class="dashboard-todo-hint">
+        {{
+          todoTotal
+            ? `当前有 ${todoTotal} 项待跟进，点击卡片直达对应台账`
+            : '当前没有待跟进事项，资产状态良好'
+        }}
+      </span>
+    </div>
+    <div class="dashboard-todo-grid">
+      <button
+        v-for="item in todoItems"
+        :key="item.key"
+        type="button"
+        class="todo-item"
+        :class="{ 'todo-item-empty': item.count === 0 }"
+        :style="{ '--todo-accent': item.accent }"
+        :disabled="item.count === 0"
+        @click="item.action()"
+      >
+        <span class="todo-icon">
+          <CheckCircleFilled v-if="item.count === 0" />
+          <component :is="item.icon" v-else />
+        </span>
+        <span class="todo-body">
+          <span class="todo-count">{{ item.count }}<small>{{ item.unit }}</small></span>
+          <span class="todo-label">{{ item.label }}</span>
+        </span>
+        <RightOutlined v-if="item.count > 0" class="todo-arrow" />
+      </button>
+    </div>
+  </a-card>
 
   <a-row :gutter="[16, 16]" class="dashboard-kpis">
     <a-col :xs="12" :xl="6">
@@ -307,12 +385,12 @@ const donutSegments = computed(() => {
             }}</template>
             <template v-else-if="column.key === 'owner'">{{ record.owner || '—' }}</template>
             <template v-else-if="column.key === 'actions'">
-              <a-space
-                ><a-button type="link" size="small" @click="ws.openEditAsset(record)">编辑</a-button
-                ><a-button type="link" danger size="small" @click="ws.confirmDelete(record)"
+              <a-space class="row-actions">
+                <a-button type="link" size="small" @click="ws.openEditAsset(record)">编辑</a-button>
+                <a-button type="link" size="small" danger @click="ws.confirmDelete(record)"
                   >删除</a-button
-                ></a-space
-              >
+                >
+              </a-space>
             </template>
           </template>
           <template #emptyText><a-empty description="暂无资产数据" /></template>
@@ -335,9 +413,11 @@ const donutSegments = computed(() => {
                 :title="item.name"
                 :description="`${item.borrower} · ${item.dueDate || '未设置归还日期'}`"
               />
-              <a-tag :color="ws.isOverdue(item) ? 'red' : 'orange'">{{
-                ws.isOverdue(item) ? '已逾期' : '即将到期'
-              }}</a-tag>
+              <span
+                class="status-dot-text"
+                :class="ws.isOverdue(item) ? 'status-dot-bad' : 'status-dot-warn'"
+                >{{ ws.isOverdue(item) ? '已逾期' : '即将到期' }}</span
+              >
             </a-list-item>
           </template>
         </a-list>

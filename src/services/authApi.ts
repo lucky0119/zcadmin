@@ -36,3 +36,25 @@ export const authApi = {
     await apiRequest('/api/auth/logout', { method: 'POST' })
   },
 }
+
+export interface AdminSecurityInfo {
+  /** true = 后台改过密码（库里存哈希）；false = 仍沿用环境变量 ADMIN_PASSWORD */
+  hasCustomPassword: boolean
+  updatedAt: string
+  updatedBy: string
+  minLength: number
+  maxLength: number
+}
+
+export const adminApi = {
+  security(): Promise<AdminSecurityInfo> {
+    return apiRequest<AdminSecurityInfo>('/api/admin/security')
+  },
+
+  changePassword(
+    currentPassword: string,
+    newPassword: string,
+  ): Promise<{ ok: boolean; revokedSessions: number }> {
+    return apiRequest('/api/admin/password', jsonRequest('POST', { currentPassword, newPassword }))
+  },
+}

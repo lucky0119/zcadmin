@@ -133,6 +133,21 @@ install -d -m 0750 -o "$APP_USER" -g "$APP_USER" "$APP_DIR/data"
 chown -R "$APP_USER":"$APP_USER" "$APP_DIR"
 chmod 0755 "$APP_DIR"
 
+# ------------------------------ MySQL ----------------------------------------
+if ! command -v mysql >/dev/null 2>&1; then
+  log "安装 MySQL Server"
+  if command -v apt-get >/dev/null 2>&1; then
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get update -qq
+    apt-get install -y -qq mysql-server
+  elif command -v dnf >/dev/null 2>&1; then
+    dnf install -y mysql-server
+  else
+    die "无法自动安装 MySQL，请手动安装后重试"
+  fi
+fi
+systemctl enable --now mysql 2>/dev/null || systemctl enable --now mysqld 2>/dev/null || true
+
 # ------------------------------ 环境变量 -------------------------------------
 ENV_FILE="/etc/zcadmin/zcadmin.env"
 install -d -m 0750 /etc/zcadmin
@@ -141,20 +156,25 @@ if [[ -f "$ENV_FILE" ]]; then
 else
   log "生成环境配置 $ENV_FILE（首次部署）"
   ADMIN_PW=$(head -c 18 /dev/urandom | base64 | tr -d '/+=' | head -c 20)
+  DB_PW=$(head -c 24 /dev/urandom | base64 | tr -d '/+=' | head -c 28)
+  log "初始化 MySQL 数据库 zcadmin"
+  mysql <<SQL || die "MySQL 建库失败"
+CREATE DATABASE IF NOT EXISTS zcadmin CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+CREATE USER IF NOT EXISTS 'zcadmin'@'127.0.0.1' IDENTIFIED BY '${DB_PW}';
+GRANT ALL PRIVILEGES ON zcadmin.* TO 'zcadmin'@'127.0.0.1';
+FLUSH PRIVILEGES;
+SQL
   cat >"$ENV_FILE" <<EOF
 # zcadmin 生产环境变量 ｜ 生成时间 $(date -Iseconds)
-# DATA_FILE 存在即使用 JSON 文件存储；不设置则走 MySQL。
-DATA_FILE=${APP_DIR}/data/site-data.json
+# 生产数据存储固定使用 MySQL，不再使用 JSON 文件
 HOST=127.0.0.1
 PORT=${APP_PORT}
 ADMIN_PASSWORD=${ADMIN_PW}
-
-# ---- MySQL 模式（如需启用：注释掉上面的 DATA_FILE，并填写下面 4 项）----
-# MYSQL_HOST=127.0.0.1
-# MYSQL_PORT=3306
-# MYSQL_DATABASE=yhasset
-# MYSQL_USER=yhasset
-# MYSQL_PASSWORD=change-me
+MYSQL_HOST=127.0.0.1
+MYSQL_PORT=3306
+MYSQL_DATABASE=zcadmin
+MYSQL_USER=zcadmin
+MYSQL_PASSWORD=${DB_PW}
 EOF
   chmod 0640 "$ENV_FILE"
   chown root:"$APP_USER" "$ENV_FILE"

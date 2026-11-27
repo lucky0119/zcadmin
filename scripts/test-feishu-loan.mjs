@@ -1,0 +1,537 @@
+/**
+ * 飞书领用离线端到端测试（不需要真实飞书凭证、不访问外网）。
+ *
+ * 做法：起一个本地 HTTP 服务冒充 open.feishu.cn，把 FEISHU_API_BASE 指过去，
+ * 这样就能拿到系统真正发出去的卡片 JSON，断言渲染结构而不只是断言「没报错」。
+ *
+ * 覆盖：
+ *   1. 事件地址校验（challenge）
+ *   2. 未配置校验手段时伪造事件被拒（403）
+ *   3. 「借」→ 设备列表卡片
+ *   4. 「申请这台」→ 确认卡片（含归还日期选项）
+ *   5. 提交 → 生成待审批申请（source=feishu）
+ *   6. 审批通过 → 资产登记到借用人 + 审批结果回推卡片
+ *   7. 「我的」→ 借出中的设备
+ *   8. 确认归还 → 资产释放、写归还日志
+ *   9. 「借 <编号>」定向申请
+ *  10. 关闭开关后机器人只回提示
+ *  11. 幂等：同一 event_id / 同一 message_id 的重复推送不重复发卡，过期消息重推直接忽略
+ *
+ * 运行：node scripts/test-feishu-loan.mjs
+ */
+import { createServer } from 'node:http'
+import { mkdtemp, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import assert from 'node:assert/strict'
+
+const FEISHU_STUB_PORT = 3911
+const APP_PORT = 3912
+const VERIFY_TOKEN = 'test-verify-token'
+
+const sent = []
+/** 模拟「通讯录权限不足」：飞书只返回 open_id，不带 name */
+let nameLookupFails = false
+const stub = createServer((req, res) => {
+  let body = ''
+  req.on('data', (chunk) => (body += chunk))
+  req.on('end', () => {
+    const path = req.url || '/'
+    res.setHeader('Content-Type', 'application/json')
+    if (path.includes('tenant_access_token')) {
+      res.end(JSON.stringify({ code: 0, tenant_access_token: 't-stub', expire: 7200 }))
+      return
+    }
+    if (path.startsWith('/open-apis/im/v1/messages')) {
+      const parsed = JSON.parse(body || '{}')
+      sent.push({ path, receiveIdType: new URL(path, 'http://x').searchParams.get('receive_id_type'), ...parsed })
+      res.end(JSON.stringify({ code: 0, data: { message_id: `om_${sent.length}` } }))
+      return
+    }
+    if (path.startsWith('/open-apis/contact/v3/users/')) {
+      if (nameLookupFails) {
+        res.end(JSON.stringify({ code: 0, data: { user: { mobile_visible: true, open_id: 'ou_stub' } } }))
+        return
+      }
+      res.end(JSON.stringify({ code: 0, data: { user: { name: '张三', department_ids: [] } } }))
+      return
+    }
+    res.end(JSON.stringify({ code: 0, data: {} }))
+  })
+})
+
+/** 卡片回调是「返回新卡片让飞书原地刷新」，不走发消息接口，所以从响应体里取 */
+function cardOf(result) {
+  const card = result?.body?.card?.data
+  assert.ok(card, `卡片回调应返回新卡片，实际：${JSON.stringify(result)}`)
+  return card
+}
+
+/** 取最近一条发出的卡片（消息回复、私信通知走这里） */
+function lastCard() {
+  const card = sent.at(-1)
+  assert.ok(card, '应该发出过卡片')
+  assert.equal(card.msg_type, 'interactive')
+  return JSON.parse(card.content)
+}
+
+function cardText(card) {
+  return JSON.stringify(card)
+}
+
+/** 收集卡片里所有按钮的 value，便于按 action 查找（含 div.extra 里的行内按钮） */
+function buttons(card) {
+  const found = []
+  for (const element of card.elements ?? []) {
+    for (const action of element.actions ?? []) {
+      if (action.tag === 'button') found.push({ text: action.text?.content, ...action.value })
+    }
+    // 设备行把按钮挂在 div.extra 上，一台设备只有一个模块
+    if (element.extra?.tag === 'button') {
+      found.push({ text: element.extra.text?.content, ...element.extra.value })
+    }
+  }
+  return found
+}
+
+let messageSeq = 0
+function eventMessage(openId, text, messageId = `om_user_msg_${++messageSeq}`) {
+  return {
+    schema: '2.0',
+    header: { event_id: `ev_${Math.random().toString(36).slice(2)}`, event_type: 'im.message.receive_v1', token: VERIFY_TOKEN },
+    event: {
+      sender: { sender_id: { open_id: openId } },
+      message: {
+        message_id: messageId,
+        chat_id: 'oc_test',
+        message_type: 'text',
+        create_time: String(Date.now()),
+        content: JSON.stringify({ text }),
+      },
+    },
+  }
+}
+
+function eventCard(openId, value) {
+  return {
+    schema: '2.0',
+    header: { event_id: `ev_${Math.random().toString(36).slice(2)}`, event_type: 'card.action.trigger', token: VERIFY_TOKEN },
+    event: {
+      operator: { open_id: openId },
+      action: { value },
+      context: { open_chat_id: 'oc_test', open_message_id: 'om_card' },
+    },
+  }
+}
+
+const OPEN_ID = 'ou_test_zhangsan_0001'
+let passed = 0
+function ok(label) {
+  passed += 1
+  console.log(`  ✓ ${label}`)
+}
+
+async function main() {
+  // 1. 准备数据文件
+  const dir = await mkdtemp(join(tmpdir(), 'zcadmin-feishu-'))
+  const dataFile = join(dir, 'state.json')
+  const today = new Date().toISOString().slice(0, 10)
+  const baseState = {
+    version: 1,
+    assets: [
+      { id: 'A-001', name: 'ThinkPad X1', category: '笔记本电脑', purchaseDate: '2024-01-01', location: '3F', owner: '', borrower: '', returned: true, status: '在库', cpu: 'i7-1260P' },
+      { id: 'A-002', name: 'Dell R750', category: '服务器', purchaseDate: '2023-06-01', location: '机房', owner: '', borrower: '', returned: true, status: '在库', cpu: 'Xeon Gold 6338' },
+      { id: 'A-003', name: '在借设备', category: '笔记本电脑', purchaseDate: '2022-01-01', location: '2F', owner: '', borrower: '李四', loanDate: today, dueDate: today, returned: false, status: '借出' },
+    ],
+    loanLogs: [],
+    loanRequests: [],
+    users: [],
+    auditLogs: [],
+    softwareAssets: [],
+    virtualAssets: [],
+    keyboardMouseRecords: [],
+    notificationPreferences: { enabled: false, webhookUrl: '', daysBefore: 7, lastSentDate: '' },
+    displayPreferences: { theme: 'light', density: 'comfortable' },
+    sitePreferences: { siteTitle: '测试资产云', logoDataUrl: '', adminDisplayName: 'admin' },
+    feishuSettings: { enabled: true, notifyOnReview: true, maxListSize: 8 },
+    feishuUserLinks: {},
+  }
+  await writeFile(dataFile, JSON.stringify(baseState, null, 2), 'utf8')
+  process.env.DATA_FILE = dataFile
+  process.env.ALLOW_FILE_STORAGE = '1'
+  process.env.NODE_ENV = 'development'
+  process.env.FEISHU_API_BASE = `http://127.0.0.1:${FEISHU_STUB_PORT}`
+  process.env.FEISHU_APP_ID = 'cli_test'
+  process.env.FEISHU_APP_SECRET = 'secret_test'
+  process.env.FEISHU_VERIFICATION_TOKEN = VERIFY_TOKEN
+
+  await new Promise((resolve) => stub.listen(FEISHU_STUB_PORT, '127.0.0.1', resolve))
+
+  const { handleFeishuEvent } = await import('../server/feishu-loan.mjs')
+  const { defaultState, readStoredState, mutateState } = await import('../server/state-store.mjs')
+
+  // 2. 地址校验
+  const challenge = await handleFeishuEvent({ type: 'url_verification', challenge: 'abc123' })
+  assert.equal(challenge.body.challenge, 'abc123')
+  ok('事件地址校验返回 challenge')
+
+  // 3. 「借」→ 列表卡片（按 CPU 性能降序）
+  await handleFeishuEvent(eventMessage(OPEN_ID, '借'))
+  let card = lastCard()
+  assert.match(cardText(card), /可领用设备/)
+  assert.match(cardText(card), /ThinkPad X1/)
+  assert.doesNotMatch(cardText(card), /在借设备/, '已借出的设备不应出现在可领用列表')
+  const firstPick = buttons(card).find((item) => item.action === 'pick')
+  assert.equal(firstPick?.assetId, 'A-002', '服务器 CPU 分数更高，应排在第一')
+  ok('「借」返回可领用列表且按 CPU 性能排序')
+
+  // 4. 「申请这台」→ 确认卡片
+  card = cardOf(await handleFeishuEvent(eventCard(OPEN_ID, { action: 'pick', assetId: 'A-001' })))
+  assert.match(cardText(card), /确认领用/)
+  const submitButtons = buttons(card).filter((item) => item.action === 'submit')
+  assert.deepEqual(
+    submitButtons.map((item) => item.days).sort((a, b) => a - b),
+    [7, 14, 30],
+  )
+  ok('确认卡片提供 7/14/30 天归还选项')
+
+  // 5. 提交申请
+  card = cardOf(
+    await handleFeishuEvent(eventCard(OPEN_ID, { action: 'submit', assetId: 'A-001', days: 14 })),
+  )
+  assert.match(cardText(card), /申请已提交/)
+  let snapshot = await readStoredState()
+  const request = snapshot.state.loanRequests.find((item) => item.assetId === 'A-001')
+  assert.ok(request, '应生成领用申请')
+  assert.equal(request.status, '待审批')
+  assert.equal(request.source, 'feishu')
+  assert.equal(request.feishuOpenId, OPEN_ID)
+  assert.equal(request.borrower, '张三')
+  const expectDue = new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10)
+  assert.equal(request.dueDate, expectDue)
+  ok('飞书提交生成待审批申请，归还日期 = 今天 + 14 天')
+
+  // 5b. 同一台设备重复申请应被拦
+  await handleFeishuEvent(eventCard(OPEN_ID, { action: 'submit', assetId: 'A-001', days: 7 }))
+  snapshot = await readStoredState()
+  assert.equal(
+    snapshot.state.loanRequests.filter((item) => item.assetId === 'A-001').length,
+    1,
+    '同一台设备不应产生第二条待审批申请',
+  )
+  ok('重复申请被拦截')
+
+  // 6. 审批通过（模拟页面审批：把 assets 按 request 写回）
+  await mutateState((draft) => {
+    const record = draft.loanRequests.find((item) => item.id === request.id)
+    record.status = '已批准'
+    record.reviewedAt = new Date().toISOString()
+    record.reviewedBy = 'admin'
+    const asset = draft.assets.find((item) => item.id === 'A-001')
+    Object.assign(asset, {
+      borrower: record.borrower,
+      loanDate: today,
+      dueDate: record.dueDate,
+      returned: false,
+      status: '借出',
+    })
+  })
+  const { notifyLoanRequestReviewed } = await import('../server/feishu-loan.mjs')
+  const notified = await notifyLoanRequestReviewed(request, 'approve')
+  assert.equal(notified, true)
+  card = lastCard()
+  assert.match(cardText(card), /领用申请已批准/)
+  assert.equal(sent.at(-1).receiveIdType, 'open_id', '审批结果应私信给申请人')
+  ok('审批结果私信回推给申请人')
+
+  // 7. 「我的」→ 借出中设备
+  await handleFeishuEvent(eventMessage(OPEN_ID, '我的'))
+  card = lastCard()
+  assert.match(cardText(card), /ThinkPad X1/)
+  const returnButton = buttons(card).find((item) => item.action === 'confirmReturn')
+  assert.equal(returnButton?.assetId, 'A-001')
+  ok('「我的」列出本人借出设备并可发起归还')
+
+  // 8. 归还
+  card = cardOf(await handleFeishuEvent(eventCard(OPEN_ID, { action: 'doReturn', assetId: 'A-001' })))
+  snapshot = await readStoredState()
+  const returnedAsset = snapshot.state.assets.find((item) => item.id === 'A-001')
+  assert.equal(returnedAsset.borrower, '')
+  assert.equal(returnedAsset.returned, true)
+  assert.ok(!returnedAsset.feishuOpenId, '归还后应清掉 feishuOpenId')
+  assert.equal(returnedAsset.status, '在库', '归还后状态应回到在库，否则台账会显示借出但领用人空白')
+  const returnLog = snapshot.state.loanLogs.find((log) => log.action === '归还' && log.assetId === 'A-001')
+  assert.ok(returnLog, '应写入归还日志')
+  assert.equal(returnLog.borrower, '张三')
+  assert.match(cardText(card), /归还成功/)
+  ok('确认归还释放资产并写入日志')
+
+  // 8b. 别人的设备不能代为归还
+  card = cardOf(await handleFeishuEvent(eventCard(OPEN_ID, { action: 'doReturn', assetId: 'A-003' })))
+  snapshot = await readStoredState()
+  assert.equal(
+    snapshot.state.assets.find((item) => item.id === 'A-003').borrower,
+    '李四',
+    '不能归还登记在他人名下的设备',
+  )
+  assert.match(cardText(card), /无法代为归还/)
+  ok('拒绝代他人归还')
+
+  // 9. 「借 A-002」定向申请
+  await handleFeishuEvent(eventMessage(OPEN_ID, '借 A-002'))
+  card = lastCard()
+  assert.match(cardText(card), /确认领用/)
+  assert.match(cardText(card), /Dell R750/)
+  ok('「借 资产编号」直接定位设备')
+
+  // 10. 关闭开关
+  await mutateState((draft) => {
+    draft.feishuSettings.enabled = false
+  })
+  const before = sent.length
+  await handleFeishuEvent(eventMessage(OPEN_ID, '借'))
+  assert.equal(sent.length, before + 1)
+  assert.match(sent.at(-1).content, /已在后台关闭/, '关闭后应回提示而不是卡片')
+  await mutateState((draft) => {
+    draft.feishuSettings.enabled = true
+  })
+  ok('关闭开关后只回提示')
+
+  // 11. 幂等：同一 event_id 重复推送只处理一次
+  const dupEvent = eventMessage(OPEN_ID, '借')
+  dupEvent.header.event_id = 'ev_duplicate_fixed'
+  const countBefore = (await readStoredState()).state.auditLogs.length
+  await handleFeishuEvent(dupEvent)
+  await handleFeishuEvent(dupEvent)
+  assert.equal((await readStoredState()).state.auditLogs.length, countBefore, '重复事件不应重复写审计')
+  ok('重复推送的事件按 event_id 去重')
+
+  // 12. 同一 message_id 换个 event_id 重推（实测飞书会隔几十分钟再来一次）不再重复发卡
+  const replayed = eventMessage(OPEN_ID, '借', 'om_replayed_once')
+  const beforeReplay = sent.length
+  await handleFeishuEvent(replayed)
+  assert.equal(sent.length, beforeReplay + 1, '第一次推送应正常回卡')
+  replayed.header.event_id = 'ev_replayed_second'
+  const replayResult = await handleFeishuEvent(replayed)
+  assert.equal(sent.length, beforeReplay + 1, '同一 message_id 重推不应再回一张卡')
+  assert.deepEqual(replayResult.body, {})
+  ok('同一 message_id 的重复推送只回一次卡')
+
+  // 13. 十几分钟前的旧消息被重推：直接忽略，这就是「隔一段时间又收到可领用设备」的根因
+  const stale = eventMessage(OPEN_ID, '借', 'om_very_old')
+  stale.event.message.create_time = String(Date.now() - 30 * 60 * 1000)
+  const beforeStale = sent.length
+  await handleFeishuEvent(stale)
+  assert.equal(sent.length, beforeStale, '超过 10 分钟的消息被重推时不应再发卡')
+  ok('过期消息被重推时不再发卡')
+
+  // 12. HTTP 端点：challenge 放行、伪造事件 403
+  const { spawn } = await import('node:child_process')
+  const server = spawn(process.execPath, ['server/index.mjs'], {
+    env: { ...process.env, PORT: String(APP_PORT), HOST: '127.0.0.1' },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  })
+  server.stderr.on('data', () => {})
+  server.stdout.on('data', () => {})
+  const base = `http://127.0.0.1:${APP_PORT}`
+  for (let i = 0; i < 60; i += 1) {
+    try {
+      const res = await fetch(`${base}/api/health`)
+      if (res.ok) break
+    } catch {
+      await new Promise((resolve) => setTimeout(resolve, 100))
+    }
+  }
+
+  const challengeRes = await fetch(`${base}/api/feishu/events`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ type: 'url_verification', challenge: 'http-challenge', token: VERIFY_TOKEN }),
+  })
+  assert.equal(challengeRes.status, 200)
+  assert.equal((await challengeRes.json()).challenge, 'http-challenge')
+  ok('公开端点无需登录即可完成飞书地址校验')
+
+  const forgedEvent = eventMessage(OPEN_ID, '借')
+  forgedEvent.header.token = 'forged-token'
+  const forgedRes = await fetch(`${base}/api/feishu/events`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(forgedEvent),
+  })
+  assert.equal(forgedRes.status, 403, 'token 不匹配的事件必须拒绝')
+  ok('伪造事件（token 不匹配）返回 403')
+
+  const noTokenRes = await fetch(`${base}/api/feishu/events`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ schema: '2.0', header: { event_type: 'im.message.receive_v1' }, event: {} }),
+  })
+  assert.equal(noTokenRes.status, 403, '不带 token 的事件必须拒绝')
+  ok('缺少 Verification Token 的事件返回 403')
+
+  const unauthRes = await fetch(`${base}/api/feishu/status`)
+  assert.equal(unauthRes.status, 401)
+  ok('状态接口未登录返回 401')
+
+  // 12.5 姓名登记：通讯录读不到姓名时不能用「飞书用户xxxxxx」当领用人
+  nameLookupFails = true
+  const strangerId = 'ou_stranger_abcd12'
+  await mutateState((draft) => {
+    draft.assets.push({
+      id: 'A-009',
+      name: '旧笔记本',
+      category: '笔记本电脑',
+      purchaseDate: '2023-01-01',
+      location: '1F',
+      owner: '',
+      borrower: '飞书用户abcd12',
+      returned: false,
+      status: '借出',
+      feishuOpenId: strangerId,
+    })
+    return null
+  })
+
+  await handleFeishuEvent(eventMessage(strangerId, '借'))
+  card = lastCard()
+  assert.match(cardText(card), /需要先登记姓名/, '读不到姓名时应先要求登记')
+  ok('通讯录取不到姓名时先要求登记，不再用「飞书用户xxxxxx」当领用人')
+
+  const blocked = await handleFeishuEvent(eventCard(strangerId, { action: 'list' }))
+  assert.match(String(blocked.body?.toast?.content ?? ''), /我是/, '未登记姓名时点按钮应被引导去登记')
+  ok('未登记姓名的用户点按钮会被引导先登记')
+
+  await handleFeishuEvent(eventMessage(strangerId, '我是 王五'))
+  card = lastCard()
+  assert.match(cardText(card), /姓名已登记/)
+  let after = await readStoredState()
+  assert.equal(after.state.feishuUserLinks[strangerId]?.name, '王五')
+  assert.equal(
+    after.state.assets.find((item) => item.id === 'A-009')?.borrower,
+    '王五',
+    '历史借用记录的领用人应一并改名',
+  )
+  ok('回复「我是 王五」登记成功，并回填历史借用记录')
+
+  await handleFeishuEvent(eventMessage(strangerId, '我的'))
+  card = lastCard()
+  assert.match(cardText(card), /王五|旧笔记本/, '登记后应能正常使用「我的」')
+  ok('登记姓名后机器人恢复正常使用')
+
+  nameLookupFails = false
+  server.kill()
+
+  // 13. 加密推送（Encrypt Key）路径：这版从未被真正跑过，用真实 AES 往返验证
+  const ENCRYPT_KEY = 'zcadmin-test-encrypt-key'
+  const encServer = spawn(process.execPath, ['server/index.mjs'], {
+    env: {
+      ...process.env,
+      PORT: String(APP_PORT + 1),
+      HOST: '127.0.0.1',
+      FEISHU_ENCRYPT_KEY: ENCRYPT_KEY,
+      FEISHU_VERIFICATION_TOKEN: '',
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  })
+  encServer.stderr.on('data', () => {})
+  encServer.stdout.on('data', () => {})
+  const encBase = `http://127.0.0.1:${APP_PORT + 1}`
+  for (let i = 0; i < 60; i += 1) {
+    try {
+      const res = await fetch(`${encBase}/api/health`)
+      if (res.ok) break
+    } catch {
+      await new Promise((resolve) => setTimeout(resolve, 100))
+    }
+  }
+
+  const { createCipheriv, createHash, randomBytes } = await import('node:crypto')
+  function feishuEncrypt(plain) {
+    const key = createHash('sha256').update(ENCRYPT_KEY).digest()
+    const iv = randomBytes(16)
+    const cipher = createCipheriv('aes-256-cbc', key, iv)
+    const body = Buffer.concat([iv, cipher.update(JSON.stringify(plain), 'utf8'), cipher.final()])
+    return { encrypt: body.toString('base64') }
+  }
+
+  /**
+   * 飞书生产环境的真实报文格式：明文 = random(16B) + msg_len(4B, 大端) + msg + key(16B)。
+   * 之前只支持裸 JSON，接上真实飞书会解密失败（表现为后台「请求地址校验失败」或事件全 403），
+   * 这条用例专门守住该格式。
+   */
+  function feishuEncryptOfficial(plain) {
+    const keyHash = createHash('sha256').update(ENCRYPT_KEY).digest()
+    const msg = Buffer.from(JSON.stringify(plain), 'utf8')
+    const lenBuf = Buffer.alloc(4)
+    lenBuf.writeUInt32BE(msg.length, 0)
+    const payload = Buffer.concat([randomBytes(16), lenBuf, msg, keyHash.subarray(0, 16)])
+    const iv = randomBytes(16)
+    const cipher = createCipheriv('aes-256-cbc', keyHash, iv)
+    return { encrypt: Buffer.concat([iv, cipher.update(payload), cipher.final()]).toString('base64') }
+  }
+
+  const encChallenge = await fetch(`${encBase}/api/feishu/events`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(feishuEncrypt({ type: 'url_verification', challenge: 'enc-challenge' })),
+  })
+  assert.equal(encChallenge.status, 200)
+  assert.equal((await encChallenge.json()).challenge, 'enc-challenge')
+  ok('加密推送的 challenge 能正确解密并回应')
+
+  const plainOnEncServer = await fetch(`${encBase}/api/feishu/events`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ type: 'url_verification', challenge: 'plain-should-fail' }),
+  })
+  assert.equal(plainOnEncServer.status, 403, '配了 Encrypt Key 后明文必须拒绝')
+  ok('配了 Encrypt Key 后明文事件被拒（防绕过加密）')
+
+  const wrongKeyBody = (() => {
+    const key = createHash('sha256').update('another-key').digest()
+    const iv = randomBytes(16)
+    const cipher = createCipheriv('aes-256-cbc', key, iv)
+    const body = Buffer.concat([iv, cipher.update(JSON.stringify({ type: 'url_verification', challenge: 'x' }), 'utf8'), cipher.final()])
+    return { encrypt: body.toString('base64') }
+  })()
+  const wrongKeyRes = await fetch(`${encBase}/api/feishu/events`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(wrongKeyBody),
+  })
+  assert.equal(wrongKeyRes.status, 403, '用错误的 Encrypt Key 加密应解不开')
+  ok('错误 Encrypt Key 的密文被拒')
+
+  // 加密的真实业务事件：应能落到数据库
+  const encMsg = await fetch(`${encBase}/api/feishu/events`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(feishuEncrypt(eventMessage('ou_enc_user_0001', '帮助'))),
+  })
+  assert.equal(encMsg.status, 200)
+  ok('加密的消息事件被正常受理')
+
+  // 飞书生产报文格式（带 random + 长度头 + key 尾巴）必须能解密
+  const officialMsg = await fetch(`${encBase}/api/feishu/events`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(feishuEncryptOfficial(eventMessage('ou_enc_user_0002', '帮助'))),
+  })
+  assert.equal(officialMsg.status, 200, '飞书官方报文格式应能解密，返回 403 说明解密兼容性有问题')
+  ok('飞书生产格式（random+长度头）的密文能正确解密')
+
+  encServer.kill()
+
+  console.log(`\n全部 ${passed} 项通过`)
+}
+
+try {
+  await main()
+  stub.close()
+  process.exit(0)
+} catch (error) {
+  stub.close()
+  console.error('\n测试失败：', error)
+  process.exit(1)
+}

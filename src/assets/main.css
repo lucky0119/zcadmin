@@ -222,6 +222,139 @@ select {
   margin-top: 16px;
 }
 
+/* ===== 待办驱动区：把数字变成可点击的行动入口 ===== */
+.dashboard-todo {
+  margin-bottom: 16px;
+}
+
+.dashboard-todo-heading {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.dashboard-todo-heading h2 {
+  margin: 0;
+  color: #242338;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.dashboard-todo-hint {
+  color: #9698a9;
+  font-size: 12px;
+}
+
+.dashboard-todo-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+@media (max-width: 1400px) {
+  .dashboard-todo-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 620px) {
+  .dashboard-todo-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.todo-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  min-height: 84px;
+  padding: 14px 16px;
+  border: 1px solid #eef0f5;
+  border-left: 3px solid var(--todo-accent, #4a7fd1);
+  border-radius: 10px;
+  background: #fff;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    transform 0.18s ease,
+    box-shadow 0.18s ease,
+    border-color 0.18s ease;
+}
+
+.todo-item:hover {
+  transform: translateY(-2px);
+  border-color: #d6d9e4;
+  border-left-color: var(--todo-accent, #4a7fd1);
+  box-shadow: 0 8px 22px rgb(25 32 56 / 9%);
+}
+
+.todo-item.todo-item-empty {
+  cursor: default;
+  opacity: 0.72;
+}
+
+.todo-item.todo-item-empty:hover {
+  transform: none;
+  box-shadow: none;
+}
+
+.todo-icon {
+  display: inline-flex;
+  width: 38px;
+  height: 38px;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  border-radius: 10px;
+  background: #f2f5fb;
+  background: color-mix(in srgb, var(--todo-accent, #4a7fd1) 12%, #fff);
+  color: var(--todo-accent, #4a7fd1);
+  font-size: 17px;
+}
+
+.todo-body {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+
+.todo-count {
+  color: #242338;
+  font-size: 21px;
+  font-weight: 700;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+.todo-count small {
+  margin-left: 3px;
+  color: #8a8da0;
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.todo-item.todo-item-empty .todo-count {
+  color: #4a9d6b;
+}
+
+.todo-label {
+  color: #6f7285;
+  font-size: 12.5px;
+}
+
+.todo-arrow {
+  margin-left: auto;
+  align-self: center;
+  color: #c2c5d4;
+  font-size: 12px;
+}
+
+.todo-item:not(.todo-item-empty):hover .todo-arrow {
+  color: var(--todo-accent, #4a7fd1);
+}
+
 /* 总览页分类快捷入口 */
 .dashboard-quicknav {
   margin-top: 16px;
@@ -708,6 +841,76 @@ select {
   color: #d8503f;
 }
 
+/* ===== 表格阅读层级：用字重与色彩深浅建立主次，而非堆砌彩色 Tag ===== */
+.cell-name {
+  color: #242338;
+  font-weight: 600;
+}
+
+/* CPU 性能单元格的样式内聚在 views/home/components/CpuScoreCell.vue，
+   硬件台账与领用归还共用同一份实现，此处不再重复定义 */
+
+.cell-code {
+  color: inherit;
+  font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 12.5px;
+  letter-spacing: 0.2px;
+}
+
+.cell-muted {
+  color: inherit;
+  font-size: 13px;
+}
+
+.cell-amount {
+  color: #3a3d52;
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+}
+
+/* 状态圆点文字：次要状态降级为「圆点 + 文字」，避免一行多个彩色 Tag */
+.status-dot-text {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: #616477;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.status-dot-text::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: #b6b9c7;
+}
+
+.status-dot-good::before {
+  background: #3f9e5c;
+}
+.status-dot-info::before {
+  background: #4a7fd1;
+}
+.status-dot-warn::before {
+  background: #d99118;
+}
+.status-dot-bad::before {
+  background: #d8503f;
+}
+.status-dot-off::before {
+  background: #b6b9c7;
+}
+
+/* 行内文字操作按钮：沿用默认链接色，删除使用危险色 */
+.row-actions {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
 .license-cell {
   display: grid;
   gap: 2px;
@@ -781,7 +984,9 @@ select {
 }
 
 .full-width-input,
-.asset-form .ant-input {
+.asset-form .ant-input,
+.asset-form .ant-select,
+.asset-form .ant-input-number {
   width: 100%;
 }
 
@@ -919,6 +1124,44 @@ select {
 .dark-theme .ant-statistic-content,
 .dark-theme .ant-card-head-title {
   color: #e6e7eb;
+}
+
+/* 表格层级与待办区在暗色主题下的适配 */
+.dark-theme .cell-name,
+.dark-theme .todo-count {
+  color: #e6e7eb;
+}
+
+.dark-theme .cell-amount {
+  color: #d3d5dc;
+}
+
+.dark-theme .todo-label {
+  color: #9a9daf;
+}
+
+.dark-theme .status-dot-text {
+  color: #c1c3cb;
+}
+
+.dark-theme .todo-item {
+  border-color: #30323b;
+  border-left-color: var(--todo-accent, #4a7fd1);
+  background: #23252d;
+}
+
+.dark-theme .todo-item:hover {
+  border-color: #454859;
+  border-left-color: var(--todo-accent, #4a7fd1);
+  box-shadow: 0 8px 22px rgb(0 0 0 / 24%);
+}
+
+.dark-theme .dashboard-todo-heading h2 {
+  color: #e6e7eb;
+}
+
+.dark-theme .todo-icon {
+  background: rgba(255, 255, 255, 0.06);
 }
 
 .login-page {

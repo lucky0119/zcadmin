@@ -15,6 +15,12 @@ const settingKeys = [
   'loanRequests',
   'softwareAssets',
   'virtualAssets',
+  'keyboardMouseRecords',
+  'auditLogs',
+  'notificationPreferences',
+  'feishuSettings',
+  'feishuUserLinks',
+  'adminCredentials',
 ]
 
 let pool
@@ -64,6 +70,25 @@ function parseState(rows, defaultState, initialized) {
   // 兼容升级前只有 5 个设置项的历史库
   if (!Array.isArray(state.softwareAssets)) state.softwareAssets = []
   if (!Array.isArray(state.virtualAssets)) state.virtualAssets = []
+  if (!Array.isArray(state.keyboardMouseRecords)) state.keyboardMouseRecords = []
+  if (!Array.isArray(state.auditLogs)) state.auditLogs = []
+  if (!state.notificationPreferences || typeof state.notificationPreferences !== 'object') {
+    state.notificationPreferences = {
+      enabled: false,
+      webhookUrl: '',
+      daysBefore: 7,
+      lastSentDate: '',
+    }
+  }
+  if (!state.feishuSettings || typeof state.feishuSettings !== 'object') {
+    state.feishuSettings = defaultState().feishuSettings
+  }
+  if (!state.feishuUserLinks || typeof state.feishuUserLinks !== 'object' || Array.isArray(state.feishuUserLinks)) {
+    state.feishuUserLinks = {}
+  }
+  if (!state.adminCredentials || typeof state.adminCredentials !== 'object' || Array.isArray(state.adminCredentials)) {
+    state.adminCredentials = defaultState().adminCredentials
+  }
   return { state, initialized: Boolean(initialized) }
 }
 

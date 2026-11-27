@@ -145,7 +145,8 @@ export function isAssetLendable(asset: Asset): boolean {
     status !== '维修中' &&
     status !== '已报废' &&
     asset.condition !== '维修中' &&
-    asset.condition !== '已报废'
+    asset.condition !== '已报废' &&
+    asset.lendable !== '不可借用'
   )
 }
 

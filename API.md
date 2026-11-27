@@ -32,7 +32,7 @@
 
 无需登录。检查 API 和持久化存储可用性。
 
-- 成功：`200 {"ok":true}`
+- 成功：`200 {"ok":true,"storage":"mysql"}`（开发模式走 JSON 文件时为 `"file"`，设置页据此展示真实存储方式）
 - 存储检查失败：`503 {"ok":false,"error":"数据库连接失败，请检查 MySQL 配置和数据库权限"}`
 
 ### `GET /api/public/site-preferences`
@@ -87,7 +87,7 @@
 
 **响应字段**
 
-- `assets`：资产摘要数组，单项包含 `id`、`name`、`category`、`assetClass`、`status`、`condition`、`borrower`、`loanDate`、`dueDate`、`returned`、`location`、`department`。
+- `assets`：资产摘要数组，单项包含 `id`、`name`、`category`、`assetClass`、`status`、`condition`、`borrower`、`loanDate`、`dueDate`、`returned`、`location`、`department`、`cpu`、`deviceType`。价格、序列号、供应商等敏感字段不下发；`cpu`、`deviceType` 属设备规格，供「可领用资产」列表展示 CPU 性能与设备类型。
 - `loanRequests`：领用申请数组。
 - `sitePreferences`、`displayPreferences`：站点和显示偏好对象。
 
@@ -97,7 +97,7 @@
 
 任意已登录角色。`admin` / `manager` 获取全部申请；`user` 仅获取由本人提交的申请。
 
-申请对象字段：`id`、`assetId`、`assetName`、`borrower`、`dueDate`、`requestedBy`、`requestedAt`、`status`（`待审批` / `已批准` / `已拒绝`）、`reviewedAt`。
+申请对象字段：`id`、`assetId`、`assetName`、`borrower`、`dueDate`、`requestedBy`、`requestedAt`、`status`（`待审批` / `已批准` / `已拒绝`）、`reviewedAt`、`reviewedBy`。
 
 ### `POST /api/loan-requests`
 
@@ -115,6 +115,8 @@
 
 `assetId` 必填；`borrower` 去除首尾空格后须为 1–30 字符；`dueDate` 必须是有效的 `YYYY-MM-DD` 日期且不能早于今天。资产必须存在、可领用，且没有该资产的待审批申请。
 
+「可领用」判定：资产类型不是通用资产、状态与状况不是维修中/已报废，且**不存在借用人**（`borrower` 去空格后为空）。若资产有借用人但 `returned` 字段缺失（历史备份或导入数据），同样视为已被占用，返回 `409`，不会覆盖原借用人。
+
 **成功响应**：`200` 返回新申请对象（字段见上）。资产不存在返回 `404`；不可领用或已有待审批申请返回 `409`。
 
 ### `POST /api/loan-requests/{id}/review`
@@ -128,10 +130,102 @@
 ```
 
 `action` 为 `approve` 或 `reject`。批准后会更新资产领用信息并新增借还日志；申请已处理返回 `409`，申请不存在返回 `404`。
+审批完成后写入 `reviewedBy`（审批人显示名）。
 
 **成功响应**：`200` 返回更新后的申请对象。
 
-## 4. 用户管理
+## 4. 飞书领用
+
+员工在飞书里与自建应用机器人对话即可申请借用/归还，**不需要登录本系统**。审批仍在本页面的「领用归还 → 领用审批」完成，飞书来源的申请会带 `source: "feishu"`，审批结果私信推回申请人。
+
+### `POST /api/feishu/events`
+
+**公开接口**，请求来自飞书服务器，不带 Cookie，因此不参与会话校验。
+地址即服务端 `config.feishu.eventsPath`（默认 `/api/feishu/events`），需在飞书开放平台「事件与回调 → 事件订阅」里填写。
+
+校验顺序：
+
+1. 请求体含 `encrypt` 时，用 `FEISHU_ENCRYPT_KEY` 做 AES-256-CBC 解密（key = sha256(EncryptKey)，iv = 密文前 16 字节）；若同时带 `X-Lark-Signature` 也校验签名。
+2. 请求体/`header` 里的 `token` 必须等于 `FEISHU_VERIFICATION_TOKEN`（配置了才校验）。
+3. **安全兜底**：`FEISHU_VERIFICATION_TOKEN` 与 `FEISHU_ENCRYPT_KEY` 都为空时，只放行 `type=url_verification` 的地址校验请求，其余返回 `403`。
+
+支持的事件：`im.message.receive_v1`（收发消息）、`card.action.trigger`（卡片按钮回调）。事件按 `event_id` 做 10 分钟幂等，重复推送直接返回 `200 {}`。
+
+**成功响应**：`200`。消息事件回 `{}`（卡片通过回复接口发出）；卡片回调回 `{"card":{"type":"raw","data":{...}},"toast":{...}}` 让飞书原地刷新卡片。
+地址校验回 `{"challenge":"..."}`。
+
+### `GET /api/feishu/status`
+
+仅 `admin`。返回应用凭证是否就绪、事件地址、校验手段、运行开关、已登记的飞书用户与申请统计。
+
+```json
+{
+  "configured": true,
+  "appId": "cli_aa****",
+  "hasVerificationToken": false,
+  "hasEncryptKey": false,
+  "eventsUrl": "https://www.onebai.cn/api/feishu/events",
+  "settings": {"enabled": true, "notifyOnReview": true, "maxListSize": 8},
+  "boundUsers": [{"openId": "ou_xxx", "openIdTail": "xxx", "name": "张三", "username": "", "linkedAt": "...", "lastSeenAt": "..."}],
+  "stats": {"total": 3, "pending": 1}
+}
+```
+
+### `PATCH /api/feishu/settings`
+
+仅 `admin`。可改 `enabled`、`notifyOnReview`（布尔）与 `maxListSize`（1–20 整数），其余字段返回 `400`。
+
+### `POST /api/feishu/test`
+
+仅 `admin`。先验证应用凭证能否换到 `tenant_access_token`；body 里给 `openId` 时再给该用户推一张测试卡片。
+
+```json
+{"openId": "ou_xxx"}
+```
+
+**成功响应**：`200 {"connected":true,"sent":true}`；凭证无效返回 `400`。
+
+> 凭证只从环境变量读取（`FEISHU_APP_ID` / `FEISHU_APP_SECRET` / `FEISHU_VERIFICATION_TOKEN` / `FEISHU_ENCRYPT_KEY`），不落库、不下发给前端。
+
+## 5. 管理员密码
+
+管理员账号固定为 `admin`。密码优先取数据库中 `adminCredentials.passwordHash`（scrypt 哈希，由本页面的「安全设置」写入）；该值为空时回退到环境变量 `ADMIN_PASSWORD`，因此升级前部署的密码不会失效。
+
+### `GET /api/admin/security`
+
+仅 `admin`。返回管理员密码的当前来源与最近修改时间。
+
+```json
+{
+  "hasCustomPassword": true,
+  "updatedAt": "2026-11-25T10:31:11.000Z",
+  "updatedBy": "admin",
+  "minLength": 8,
+  "maxLength": 64
+}
+```
+
+`hasCustomPassword: false` 表示仍在沿用 `ADMIN_PASSWORD`。
+
+### `POST /api/admin/password`
+
+仅 `admin`。修改管理员密码。
+
+```json
+{ "currentPassword": "当前密码", "newPassword": "新密码" }
+```
+
+校验规则：新密码 8–64 位、首尾不能是空格、不能与当前密码相同；`currentPassword` 按上一节的优先级校验。
+
+**成功响应**：`200 {"ok":true,"revokedSessions":1}`。`revokedSessions` 是被强制下线的其他设备数量——**当前会话保留，其他会话立即失效**。
+
+**失败响应**：`400`，`error` 为 `当前密码不正确` / 新密码长度不符 / 与当前密码相同。
+
+> 密码哈希只用于登录校验，`GET /api/state`、`PATCH /api/state`、`POST /api/state/initialize`、`PUT /api/snapshot` 的响应都会剔除 `adminCredentials`。
+>
+> 忘记密码时的兜底：删除数据库 `zcadmin_settings` 表中 `setting_key = 'adminCredentials'` 的记录并重启服务，登录密码回退到 `ADMIN_PASSWORD`。
+
+## 6. 用户管理
 
 以下接口仅 `admin` 可调用。
 
@@ -164,7 +258,7 @@
 
 **成功响应**：`200` 返回删除后的用户数组（不含密码哈希）。
 
-## 5. 状态、资产与设置
+## 7. 状态、资产与设置
 
 以下资产维护接口要求 `admin` 或 `manager`；系统初始化、设置修改、备份导入及清空操作仅 `admin` 可用。
 
@@ -225,6 +319,27 @@
 删除资产；路径中的编号须 URL 编码。
 
 **成功响应**：`200` 返回删除后的资产数组。
+
+指定编号不存在时返回 `404`（不会静默返回成功）。
+
+### `POST /api/assets/batch-update`
+
+批量更新指定资产的通用字段。仅 `admin` / `manager`。
+
+**请求体**
+
+```json
+{
+  "ids": ["HW-001", "HW-002"],
+  "patch": {"status": "闲置", "location": "A-02", "owner": "张三", "department": "行政"}
+}
+```
+
+- `ids`：1–200 个非空字符串。
+- `patch` 仅接受 `status`、`department`、`owner`、`location`；无可更新字段返回 `400`。
+- `owner`、`location` 支持**传值修改**，但不接受把已有值改成空白（批量操作一次影响多行，防误抹）；`department` 允许清空。单条新建/编辑接口则允许 `owner`/`location` 为空。
+
+**成功响应**：`200` 返回 `{"assets":[...],"count":2}`。
 
 ### `POST /api/asset-transactions`
 
@@ -293,7 +408,7 @@
 
 删除虚拟资产。**成功响应**：`200` 返回删除后的虚拟资产数组。
 
-## 6. 备份与清空（高影响操作）
+## 8. 备份与清空（高影响操作）
 
 ### `PUT /api/snapshot`
 
@@ -318,13 +433,17 @@
 
 **成功响应**：`200 []`（空的资产数组）。
 
-## 7. 数据对象
+## 9. 数据对象
 
 日期字段使用 `YYYY-MM-DD`；时间戳使用 ISO 8601 字符串。除特别注明外，可选字段缺省时可省略。
 
 ### 资产对象
 
-必填：`id`（1–100 字符）、`name`、`category`、`location`、`owner`、`purchaseDate`（字符串），`price`（有限数值），`status`。允许状态：`在用`、`闲置`、`维修中`、`已报废`、`报废`、`在库`、`已领用`、`借出`。
+必填：`id`（1–100 字符）、`name`（去空格后 1–200 字符）、`category`（去空格后非空，最多 50 字符）、`purchaseDate`（去空格后非空，最多 30 字符）、`price`（有限数值）、`status`。允许状态：`在用`、`闲置`、`维修中`、`已报废`、`报废`、`在库`、`已领用`、`借出`。
+
+`location`（存放位置，最多 100 字符）与 `owner`（负责人，最多 50 字符）为**选填**，可传空字符串——公共设备通常没有固定使用人；一旦填写则不得超长。
+
+校验失败时返回 `400`，`error` 字段直接指明缺失项，例如 `{"error":"资产名称不能为空"}`；批量导入场景会带上记录序号与编号，例如 `{"error":"备份数据格式无效：第 3 条资产（HW-003）资产类别不能为空"}`。
 
 可选字段：`assetClass`（`hardware` / `network` / `server` / `general`）、`brandModel`、`brand`、`model`、`serialNumber`、`supplier`、`warrantyExpiry`、`department`、`assetLocation`、`notes`、`condition`（`良好` / `维修中` / `已报废`）、`borrower`、`loanDate`、`dueDate`、`returned`（布尔值）、`deviceType`、`deviceName`、`macAddress`、`cpu`、`memory`、`storage`、`graphicsCard`、`operatingSystem`、`manager`、`hostname`、`managementIp`、`networkRole`、`vlan`、`ports`、`bandwidth`、`rackLocation`。除 `returned` 外，以上可选扩展字段为字符串。
 
@@ -356,6 +475,18 @@
 ```
 
 `reminder.enabled` 为布尔值，`reminder.days` 为 0–365 的整数。可选字段：`provider`、`notes`（字符串）和 `price`（有限数值）。
+
+### 领用申请对象
+
+`id`、`assetId`、`assetName`、`borrower`、`dueDate`、`requestedBy`、`requestedAt`、`status`、`reviewedAt` 均为字符串，`status` 为 `待审批` / `已批准` / `已拒绝`。
+
+可选字段：
+
+| 字段 | 说明 |
+|---|---|
+| `reviewedBy` | 审批人显示名 |
+| `source` | `feishu` 表示员工在飞书里提交；页面提交的历史数据没有该字段（等价于 `page`） |
+| `feishuOpenId` | 飞书提交人的 `open_id`，批准时写入资产，归还时据此精确匹配本人，避免重名误判 |
 
 ### 借还日志对象
 

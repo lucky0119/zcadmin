@@ -1,12 +1,14 @@
 import { createServer } from 'node:http'
 import { randomBytes } from 'node:crypto'
-import { config } from './config.mjs'
+import { config, isFeishuConfigured } from './config.mjs'
 import { httpError, isRecord, parseCookies, readJson, sendJson } from './http-helpers.mjs'
+import { appendAudit, operatorName } from './audit.mjs'
 import {
   createSession,
   destroySession,
   getSession,
   hashPassword,
+  revokeSessions,
   verifyAdminPassword,
   verifyPassword,
 } from './auth.mjs'
@@ -17,6 +19,8 @@ import {
   readStoredState,
 } from './state-store.mjs'
 import {
+  describeAssetListProblem,
+  describeAssetProblem,
   isAsset,
   isKeyboardMouseRecord,
   isLendableAsset,
@@ -32,6 +36,16 @@ import {
   validVirtualAssets,
 } from './validation.mjs'
 import { serveStatic } from './static.mjs'
+import { sendTestNotification } from './notifications.mjs'
+import { checkFeishuConnection, decodeEventBody, getAppCallbackInfo } from './feishu.mjs'
+import {
+  handleFeishuEvent,
+  isPlaceholderName,
+  notifyLoanRequestReviewed,
+  saveUserName,
+  sendFeishuTestCard,
+  unbindFeishuUser,
+} from './feishu-loan.mjs'
 
 function sessionCookieHeader(token, request) {
   const secure =
@@ -39,10 +53,13 @@ function sessionCookieHeader(token, request) {
   return `${config.sessionCookie}=${encodeURIComponent(token)}; HttpOnly; SameSite=Lax; Path=/; Max-Age=28800${secure}`
 }
 
+/** 操作人显示名：优先取用户档案里的 displayName，缺失时回退登录账号 */
+
 async function handleHealth(response) {
   try {
     if (!config.useFileStorage) await readStoredState()
-    sendJson(response, 200, { ok: true })
+    // storage 供设置页展示真实存储方式，避免前端写死「MySQL」（开发模式下是 JSON 文件）
+    sendJson(response, 200, { ok: true, storage: config.useFileStorage ? 'file' : 'mysql' })
   } catch (error) {
     console.error('Storage health check failed:', error)
     sendJson(response, 503, { ok: false, error: '数据库连接失败，请检查 MySQL 配置和数据库权限' })
@@ -72,7 +89,11 @@ async function handleLogin(request, response) {
     const username = body.username.trim()
     let role = null
     if (username === 'admin') {
-      if (verifyAdminPassword(body.password)) role = 'admin'
+      // 后台改过密码就用库里的哈希，否则回退环境变量 ADMIN_PASSWORD
+      const current = await readStoredState()
+      if (verifyAdminPassword(body.password, current.state.adminCredentials?.passwordHash)) {
+        role = 'admin'
+      }
     } else {
       const current = await readStoredState()
       const user = (current.state.users || []).find((item) => item.username === username)
@@ -93,6 +114,74 @@ async function handleLogin(request, response) {
         'Set-Cookie': sessionCookieHeader(token, request),
       },
     )
+  } catch (error) {
+    sendJson(response, error.statusCode || 400, { error: error.message })
+  }
+}
+
+const MIN_ADMIN_PASSWORD_LENGTH = 8
+const MAX_ADMIN_PASSWORD_LENGTH = 64
+
+/** 管理员账号的安全现状：密码来自环境变量还是后台改过，什么时候改的 */
+async function handleAdminSecurityGet(response) {
+  const current = await readStoredState()
+  const credentials = current.state.adminCredentials || {}
+  sendJson(response, 200, {
+    hasCustomPassword: Boolean(credentials.passwordHash),
+    updatedAt: typeof credentials.updatedAt === 'string' ? credentials.updatedAt : '',
+    updatedBy: typeof credentials.updatedBy === 'string' ? credentials.updatedBy : '',
+    minLength: MIN_ADMIN_PASSWORD_LENGTH,
+    maxLength: MAX_ADMIN_PASSWORD_LENGTH,
+  })
+}
+
+async function handleAdminPasswordChange(request, response, session) {
+  try {
+    const body = await readJson(request)
+    if (
+      !isRecord(body) ||
+      typeof body.currentPassword !== 'string' ||
+      typeof body.newPassword !== 'string'
+    ) {
+      sendJson(response, 400, { error: '请填写当前密码与新密码' })
+      return
+    }
+    const { currentPassword, newPassword } = body
+    if (
+      newPassword.length < MIN_ADMIN_PASSWORD_LENGTH ||
+      newPassword.length > MAX_ADMIN_PASSWORD_LENGTH
+    ) {
+      sendJson(response, 400, {
+        error: `新密码长度需在 ${MIN_ADMIN_PASSWORD_LENGTH}-${MAX_ADMIN_PASSWORD_LENGTH} 位之间`,
+      })
+      return
+    }
+    if (newPassword !== newPassword.trim()) {
+      sendJson(response, 400, { error: '新密码不能以空格开头或结尾' })
+      return
+    }
+    if (newPassword === currentPassword) {
+      sendJson(response, 400, { error: '新密码不能与当前密码相同' })
+      return
+    }
+    const current = await readStoredState()
+    if (!verifyAdminPassword(currentPassword, current.state.adminCredentials?.passwordHash)) {
+      sendJson(response, 400, { error: '当前密码不正确' })
+      return
+    }
+    const passwordHash = hashPassword(newPassword)
+    await mutateState((draft) => {
+      draft.adminCredentials = {
+        passwordHash,
+        updatedAt: new Date().toISOString(),
+        updatedBy: session.username,
+      }
+      appendAudit(draft, session, '修改管理员密码', '设置', session.username)
+      return draft.adminCredentials
+    })
+    // 只保留当前这台设备的会话，其他设备的登录立刻失效，避免旧密码的会话残留
+    const revokedSessions = revokeSessions('admin', session.token)
+    sendJson(response, 200, { ok: true, revokedSessions })
   } catch (error) {
     sendJson(response, error.statusCode || 400, { error: error.message })
   }
@@ -124,6 +213,8 @@ function handleLogout(request, response) {
 
 async function handleUserState(response) {
   const current = await readStoredState()
+  // 普通用户只看设备可用性与归属，价格、序列号、供应商等敏感字段一律不下发。
+  // cpu / deviceType 属于设备规格，且是「可领用资产」列表判断 CPU 性能的依据，因此放行。
   const assets = current.state.assets.map(
     ({
       id,
@@ -138,6 +229,8 @@ async function handleUserState(response) {
       returned,
       location,
       department,
+      cpu,
+      deviceType,
     }) => ({
       id,
       name,
@@ -151,6 +244,8 @@ async function handleUserState(response) {
       returned,
       location,
       department,
+      cpu,
+      deviceType,
     }),
   )
   sendJson(response, 200, {
@@ -209,7 +304,7 @@ async function handleLoanRequests(request, response, session, canManage) {
   sendJson(response, 200, result)
 }
 
-async function handleLoanReview(request, response, loanReview) {
+async function handleLoanReview(request, response, loanReview, session) {
   const body = await readJson(request)
   if (!isRecord(body) || !['approve', 'reject'].includes(body.action)) {
     sendJson(response, 400, { error: '审批操作无效' })
@@ -222,6 +317,15 @@ async function handleLoanReview(request, response, loanReview) {
     if (record.status !== '待审批') throw httpError('该申请已审批完成', 409)
     record.status = body.action === 'approve' ? '已批准' : '已拒绝'
     record.reviewedAt = new Date().toISOString()
+    record.reviewedBy = operatorName(draft, session)
+    appendAudit(
+      draft,
+      session,
+      body.action === 'approve' ? '批准领用申请' : '拒绝领用申请',
+      '领用申请',
+      record.borrower,
+      record.id,
+    )
     if (body.action !== 'approve') return record
     const index = draft.assets.findIndex((asset) => asset.id === record.assetId)
     if (index < 0) throw httpError('资产已不存在，无法批准该申请', 409)
@@ -233,6 +337,9 @@ async function handleLoanReview(request, response, loanReview) {
       loanDate: localDateKey(),
       dueDate: record.dueDate,
       returned: false,
+      status: '借出',
+      // 记录飞书 open_id，归还时按 open_id 精确匹配本人，避免重名误判
+      feishuOpenId: record.feishuOpenId || '',
     }
     draft.assets[index] = approved
     draft.loanLogs.unshift({
@@ -241,16 +348,20 @@ async function handleLoanReview(request, response, loanReview) {
       assetId: approved.id,
       assetName: approved.name,
       borrower: record.borrower,
-      operator: record.requestedBy,
+      operator: operatorName(draft, session),
       eventAt: new Date().toISOString(),
       dueDate: record.dueDate,
     })
     return record
   })
+  // 飞书来源的申请把审批结果私信回推给申请人；失败只记日志，不影响审批结果
+  if (result?.source === 'feishu') {
+    void notifyLoanRequestReviewed(result, body.action)
+  }
   sendJson(response, 200, result)
 }
 
-async function handleUserCreate(request, response) {
+async function handleUserCreate(request, response, session) {
   const body = await readJson(request)
   const requestedRole = body.role === 'manager' ? 'manager' : 'user'
   if (
@@ -280,15 +391,25 @@ async function handleUserCreate(request, response) {
       role: requestedRole,
     }
     draft.users.push(user)
+    appendAudit(draft, session, '创建用户', '用户', user.displayName, user.username)
     return user
   })
   const { passwordHash: _hash, ...safeUser } = created
   sendJson(response, 200, safeUser)
 }
 
+/**
+ * 下发 state 前剔除管理员凭据。
+ * passwordHash 是 scrypt 哈希，但没有理由让它出现在任何响应体里。
+ */
+function stripAdminSecrets(state) {
+  const { adminCredentials: _adminCredentials, ...rest } = state
+  return rest
+}
+
 async function handleStateGet(response) {
   const current = await readStoredState()
-  const state = current.state
+  const state = stripAdminSecrets(current.state)
   sendJson(response, 200, {
     ...state,
     softwareAssets: Array.isArray(state.softwareAssets) ? state.softwareAssets : [],
@@ -332,13 +453,13 @@ async function handleStateInitialize(request, response) {
         : defaultState().assetColumnPreferences,
     }
     const initialized = await initializeStoredState(next)
-    sendJson(response, 200, { ...initialized.state, initialized: true })
+    sendJson(response, 200, { ...stripAdminSecrets(initialized.state), initialized: true })
     return
   }
-  sendJson(response, 200, { ...current.state, initialized: true })
+  sendJson(response, 200, { ...stripAdminSecrets(current.state), initialized: true })
 }
 
-async function handleStatePatch(request, response) {
+async function handleStatePatch(request, response, session) {
   const body = await readJson(request)
   if (!isRecord(body)) {
     sendJson(response, 400, { error: '设置格式无效' })
@@ -357,42 +478,109 @@ async function handleStatePatch(request, response) {
       sendJson(response, 400, { error: '字段显示设置格式无效' })
       return
     }
-    if (!['displayPreferences', 'sitePreferences', 'assetColumnPreferences'].includes(key)) {
+    if (
+      key === 'notificationPreferences' &&
+      (!isRecord(value) ||
+        typeof value.enabled !== 'boolean' ||
+        typeof value.webhookUrl !== 'string' ||
+        typeof value.daysBefore !== 'number' ||
+        !Number.isInteger(value.daysBefore) ||
+        value.daysBefore < 0 ||
+        value.daysBefore > 365)
+    ) {
+      sendJson(response, 400, { error: '提醒推送设置格式无效' })
+      return
+    }
+    if (
+      !['displayPreferences', 'sitePreferences', 'assetColumnPreferences', 'notificationPreferences'].includes(key)
+    ) {
       sendJson(response, 400, { error: `不支持更新字段：${key}` })
       return
     }
   }
   const next = await mutateState((draft) => {
     Object.assign(draft, body)
+    appendAudit(draft, session, '修改系统设置', '设置', Object.keys(body).join('、'))
     return draft
   })
-  sendJson(response, 200, next)
+  sendJson(response, 200, stripAdminSecrets(next))
 }
 
-async function handleAssetUpsert(request, response) {
+async function handleAssetUpsert(request, response, session) {
   const body = await readJson(request)
   if (!isAsset(body)) {
-    sendJson(response, 400, { error: '资产数据格式无效' })
+    sendJson(response, 400, { error: describeAssetProblem(body) || '资产数据格式无效' })
     return
   }
   const assets = await mutateState((draft) => {
     const index = draft.assets.findIndex((asset) => asset.id === body.id)
     if (index < 0) draft.assets.unshift(body)
     else draft.assets[index] = body
+    appendAudit(draft, session, index < 0 ? '新增资产' : '编辑资产', '资产', body.name, body.id)
     return draft.assets
   })
   sendJson(response, 200, assets)
 }
 
-async function handleAssetDelete(id, response) {
+async function handleAssetDelete(id, response, session) {
   const assets = await mutateState((draft) => {
-    draft.assets = draft.assets.filter((asset) => asset.id !== id)
+    const index = draft.assets.findIndex((asset) => asset.id === id)
+    if (index < 0) throw httpError('资产不存在或已被删除', 404)
+    const [removed] = draft.assets.splice(index, 1)
+    appendAudit(draft, session, '删除资产', '资产', removed?.name ?? id, id)
     return draft.assets
   })
   sendJson(response, 200, assets)
 }
 
-async function handleAssetTransaction(request, response) {
+async function handleAssetBatchUpdate(request, response, session) {
+  const body = await readJson(request)
+  if (
+    !isRecord(body) ||
+    !Array.isArray(body.ids) ||
+    body.ids.length === 0 ||
+    body.ids.length > 200 ||
+    !body.ids.every((id) => typeof id === 'string' && id) ||
+    !isRecord(body.patch)
+  ) {
+    sendJson(response, 400, { error: '批量更新参数无效' })
+    return
+  }
+  const allowedStatuses = ['在用', '闲置', '维修中', '已报废', '报废', '在库', '已领用', '借出']
+  const patch = {}
+  if (allowedStatuses.includes(body.patch.status)) patch.status = body.patch.status
+  for (const field of ['department', 'owner', 'location']) {
+    if (typeof body.patch[field] !== 'string') continue
+    const value = body.patch[field].trim()
+    // 批量修改会一次影响几十上百条记录，禁止把已有的 owner/location 抹成空值，避免误操作丢数据；
+    // 单条新建/编辑允许为空（公共设备无固定负责人），两者的口径差异是刻意的。department 允许清空
+    if (!value && field !== 'department') {
+      sendJson(response, 400, {
+        error: `${field === 'owner' ? '负责人' : '存放位置'}不能为空`,
+      })
+      return
+    }
+    patch[field] = value.slice(0, 100)
+  }
+  if (Object.keys(patch).length === 0) {
+    sendJson(response, 400, { error: '没有可更新的字段' })
+    return
+  }
+  const result = await mutateState((draft) => {
+    const ids = new Set(body.ids)
+    let count = 0
+    draft.assets = draft.assets.map((asset) => {
+      if (!ids.has(asset.id)) return asset
+      count += 1
+      return { ...asset, ...patch }
+    })
+    appendAudit(draft, session, '批量更新资产', '资产', `${count} 项资产`, JSON.stringify(patch))
+    return { assets: draft.assets, count }
+  })
+  sendJson(response, 200, result)
+}
+
+async function handleAssetTransaction(request, response, session) {
   const body = await readJson(request)
   if (
     !isRecord(body) ||
@@ -413,7 +601,8 @@ async function handleAssetTransaction(request, response) {
     const current = index < 0 ? undefined : draft.assets[index]
     let transactionAsset
     if (body.action === '领用') {
-      if (current?.borrower && !current.returned) {
+      // 与 isLendableAsset 同口径：returned 缺省（历史/导入数据）也按「未归还」处理
+      if (current?.borrower?.trim() && current.returned !== true) {
         throw httpError('该资产已被领用，请刷新后重试', 409)
       }
       if (body.asset.borrower?.trim() !== borrower) {
@@ -449,6 +638,10 @@ async function handleAssetTransaction(request, response) {
         loanDate: '',
         dueDate: '',
         returned: true,
+        // 归还后状态要跟着回去，否则台账会出现「状态借出但领用人空白」的鬼记录
+        status: current.status === '借出' ? '在库' : current.status,
+        // 原本没有这个字段就别新增（undefined 会被 JSON 序列化丢弃），保持接口形状不变
+        feishuOpenId: current.feishuOpenId === undefined ? undefined : '',
       }
     }
     if (index < 0) draft.assets.unshift(transactionAsset)
@@ -459,17 +652,18 @@ async function handleAssetTransaction(request, response) {
       assetId: transactionAsset.id,
       assetName: transactionAsset.name,
       borrower,
-      operator: draft.sitePreferences.adminDisplayName,
+      operator: operatorName(draft, session),
       eventAt: new Date().toISOString(),
       dueDate: body.action === '领用' ? transactionAsset.dueDate || '' : '',
     }
     draft.loanLogs.unshift(log)
+    appendAudit(draft, session, `${body.action}资产`, '资产', transactionAsset.name, transactionAsset.id)
     return { assets: draft.assets, log }
   })
   sendJson(response, 200, result)
 }
 
-async function handleSoftwareAssetUpsert(request, response) {
+async function handleSoftwareAssetUpsert(request, response, session) {
   const body = await readJson(request)
   if (!isRecord(body)) {
     sendJson(response, 400, { error: '软件资产数据格式无效' })
@@ -486,20 +680,23 @@ async function handleSoftwareAssetUpsert(request, response) {
     const index = draft.softwareAssets.findIndex((item) => item.id === body.id)
     if (index < 0) draft.softwareAssets.unshift(body)
     else draft.softwareAssets[index] = body
+    appendAudit(draft, session, index < 0 ? '新增软件资产' : '编辑软件资产', '软件资产', body.name, body.id)
     return draft.softwareAssets
   })
   sendJson(response, 200, softwareAssets)
 }
 
-async function handleSoftwareAssetDelete(id, response) {
+async function handleSoftwareAssetDelete(id, response, session) {
   const softwareAssets = await mutateState((draft) => {
+    const removed = (draft.softwareAssets ?? []).find((item) => item.id === id)
     draft.softwareAssets = (draft.softwareAssets ?? []).filter((item) => item.id !== id)
+    appendAudit(draft, session, '删除软件资产', '软件资产', removed?.name ?? id, id)
     return draft.softwareAssets
   })
   sendJson(response, 200, softwareAssets)
 }
 
-async function handleVirtualAssetUpsert(request, response) {
+async function handleVirtualAssetUpsert(request, response, session) {
   const body = await readJson(request)
   if (!isRecord(body)) {
     sendJson(response, 400, { error: '虚拟资产数据格式无效' })
@@ -516,20 +713,23 @@ async function handleVirtualAssetUpsert(request, response) {
     const index = draft.virtualAssets.findIndex((item) => item.id === body.id)
     if (index < 0) draft.virtualAssets.unshift(body)
     else draft.virtualAssets[index] = body
+    appendAudit(draft, session, index < 0 ? '新增虚拟资产' : '编辑虚拟资产', '虚拟资产', body.name, body.id)
     return draft.virtualAssets
   })
   sendJson(response, 200, virtualAssets)
 }
 
-async function handleVirtualAssetDelete(id, response) {
+async function handleVirtualAssetDelete(id, response, session) {
   const virtualAssets = await mutateState((draft) => {
+    const removed = (draft.virtualAssets ?? []).find((item) => item.id === id)
     draft.virtualAssets = (draft.virtualAssets ?? []).filter((item) => item.id !== id)
+    appendAudit(draft, session, '删除虚拟资产', '虚拟资产', removed?.name ?? id, id)
     return draft.virtualAssets
   })
   sendJson(response, 200, virtualAssets)
 }
 
-async function handleKeyboardMouseUpsert(request, response) {
+async function handleKeyboardMouseUpsert(request, response, session) {
   const body = await readJson(request)
   if (!isKeyboardMouseRecord(body)) {
     sendJson(response, 400, {
@@ -542,23 +742,29 @@ async function handleKeyboardMouseUpsert(request, response) {
     const index = draft.keyboardMouseRecords.findIndex((item) => item.id === body.id)
     if (index < 0) draft.keyboardMouseRecords.unshift(body)
     else draft.keyboardMouseRecords[index] = body
+    appendAudit(draft, session, index < 0 ? '新增键鼠登记' : '编辑键鼠登记', '键鼠登记', body.name, body.id)
     return draft.keyboardMouseRecords
   })
   sendJson(response, 200, records)
 }
 
-async function handleKeyboardMouseDelete(id, response) {
+async function handleKeyboardMouseDelete(id, response, session) {
   const records = await mutateState((draft) => {
+    const removed = (draft.keyboardMouseRecords ?? []).find((item) => item.id === id)
     draft.keyboardMouseRecords = (draft.keyboardMouseRecords ?? []).filter((item) => item.id !== id)
+    appendAudit(draft, session, '删除键鼠登记', '键鼠登记', removed?.name ?? id, id)
     return draft.keyboardMouseRecords
   })
   sendJson(response, 200, records)
 }
 
-async function handleSnapshot(request, response) {
+async function handleSnapshot(request, response, session) {
   const body = await readJson(request)
   if (!isRecord(body) || !validAssets(body.assets) || !validLogs(body.loanLogs)) {
-    sendJson(response, 400, { error: '备份数据格式无效' })
+    const problem = isRecord(body) ? describeAssetListProblem(body.assets) : ''
+    sendJson(response, 400, {
+      error: problem ? `备份数据格式无效：${problem}` : '备份数据格式无效',
+    })
     return
   }
   if (body.softwareAssets !== undefined && !validSoftwareAssets(body.softwareAssets)) {
@@ -583,13 +789,15 @@ async function handleSnapshot(request, response) {
     if (body.virtualAssets !== undefined) draft.virtualAssets = body.virtualAssets
     if (body.keyboardMouseRecords !== undefined)
       draft.keyboardMouseRecords = body.keyboardMouseRecords
+    appendAudit(draft, session, '导入备份', '系统', '全量数据', `${body.assets.length} 条资产`)
     return draft
   })
-  sendJson(response, 200, next)
+  sendJson(response, 200, stripAdminSecrets(next))
 }
 
-async function handleReset(response) {
+async function handleReset(response, session) {
   const next = await mutateState((draft) => {
+    appendAudit(draft, session, '清空业务数据', '系统', '全部台账')
     draft.assets = []
     draft.loanLogs = []
     draft.softwareAssets = []
@@ -598,6 +806,296 @@ async function handleReset(response) {
     return draft.assets
   })
   sendJson(response, 200, next)
+}
+
+// ---- 飞书领用 ----
+
+/**
+ * 飞书事件到达探针。
+ *
+ * 「机器人发消息无应答」有两大类原因：飞书根本没推（后台没配事件/没发版/群里没@），
+ * 或者推到了但被我们拒掉。前者在服务端毫无痕迹，只能靠这个探针把「有没有到过」
+ * 变成一个可观测事实，否则每次排查都要翻 Caddy 日志猜。
+ *
+ * 只放内存（重启清零），不含任何凭证：open_id 只留尾号，文本只留前 20 字。
+ */
+const feishuEventProbe = {
+  received: 0,
+  lastAt: '',
+  lastKind: '',
+  lastOk: false,
+  lastReason: '',
+  lastStatus: 0,
+  lastOpenIdTail: '',
+  lastText: '',
+  lastIp: '',
+  /** 只统计「真正来自用户操作」的事件，不含保存地址时的 url_verification */
+  businessEvents: 0,
+  lastBusinessAt: '',
+  /** 最近收到的事件类型，用于区分「只通了地址校验」和「消息真的到了」 */
+  kinds: [],
+}
+
+function noteEventKind(kind) {
+  if (!kind) return
+  feishuEventProbe.kinds.push(kind)
+  if (feishuEventProbe.kinds.length > 20) feishuEventProbe.kinds.shift()
+  if (kind !== 'url_verification') {
+    feishuEventProbe.businessEvents += 1
+    feishuEventProbe.lastBusinessAt = new Date().toISOString()
+  }
+}
+
+/**
+ * 把探针快照写进 feishuSettings.probe（节流 500ms，fire-and-forget）。
+ * 纯内存的探针一重启就归零，用户第二天回来看会以为「一直没推送过」，误导排查。
+ */
+let probePersistTimer = null
+function persistEventProbe() {
+  if (probePersistTimer) return
+  probePersistTimer = setTimeout(() => {
+    probePersistTimer = null
+    mutateState((draft) => {
+      if (!draft.feishuSettings || typeof draft.feishuSettings !== 'object') draft.feishuSettings = {}
+      draft.feishuSettings.probe = {
+        received: feishuEventProbe.received,
+        businessEvents: feishuEventProbe.businessEvents,
+        lastAt: feishuEventProbe.lastAt,
+        lastBusinessAt: feishuEventProbe.lastBusinessAt,
+        lastKind: feishuEventProbe.lastKind,
+        lastOk: feishuEventProbe.lastOk,
+        lastStatus: feishuEventProbe.lastStatus,
+        lastReason: feishuEventProbe.lastReason,
+        kinds: feishuEventProbe.kinds.slice(-10),
+        updatedAt: new Date().toISOString(),
+      }
+      return draft.feishuSettings.probe
+    }).catch(() => {})
+  }, 500)
+  probePersistTimer.unref?.()
+}
+
+function describeEventKind(payload) {
+  if (payload?.type === 'url_verification') return 'url_verification'
+  return payload?.header?.event_type || payload?.event?.type || payload?.type || 'unknown'
+}
+
+/**
+ * 飞书事件推送入口。**不能依赖用户会话**：请求来自飞书服务器，没有 Cookie。
+ * 安全性由 decodeEventBody（Verification Token + 可选 Encrypt Key 解密）保证。
+ */
+async function handleFeishuEventPush(request, response) {
+  const forwarded = request.headers['x-forwarded-for']
+  const ip = String(forwarded || request.socket?.remoteAddress || '')
+    .split(',')[0]
+    .trim()
+  feishuEventProbe.received += 1
+  feishuEventProbe.lastAt = new Date().toISOString()
+  feishuEventProbe.lastIp = ip
+  feishuEventProbe.lastOpenIdTail = ''
+  feishuEventProbe.lastText = ''
+  feishuEventProbe.lastReason = ''
+
+  let body
+  try {
+    body = await readJson(request)
+  } catch (error) {
+    feishuEventProbe.lastOk = false
+    feishuEventProbe.lastStatus = 400
+    feishuEventProbe.lastKind = 'invalid-json'
+    feishuEventProbe.lastReason = error.message || '请求体格式无效'
+    console.warn(`[feishu] 事件请求体无效（ip=${ip}）：${feishuEventProbe.lastReason}`)
+    persistEventProbe()
+    sendJson(response, 400, { error: error.message || '请求体格式无效' })
+    return
+  }
+  const decoded = decodeEventBody(body, request.headers)
+  if (!decoded.ok) {
+    feishuEventProbe.lastOk = false
+    feishuEventProbe.lastStatus = 403
+    feishuEventProbe.lastKind = body?.encrypt ? 'encrypted-undecodable' : 'plaintext'
+    feishuEventProbe.lastReason = decoded.reason
+    console.warn(`[feishu] 事件校验失败（ip=${ip}）：${decoded.reason}`)
+    persistEventProbe()
+    sendJson(response, 403, { error: decoded.reason })
+    return
+  }
+  // 安全兜底：一个校验手段都没配时，只放行飞书保存回调地址用的 challenge 请求。
+  // 否则任何人只要 POST 这个公开端点就能凭空创建领用申请。
+  const canVerify = Boolean(config.feishu.verificationToken || config.feishu.encryptKey)
+  if (!canVerify && decoded.payload?.type !== 'url_verification') {
+    console.warn('飞书事件被拒绝：未配置 FEISHU_VERIFICATION_TOKEN 或 FEISHU_ENCRYPT_KEY')
+    sendJson(response, 403, {
+      error: '服务端未配置 Verification Token 或 Encrypt Key，事件入口仅接受地址校验',
+    })
+    return
+  }
+  const payload = decoded.payload
+  feishuEventProbe.lastKind = describeEventKind(payload)
+  noteEventKind(feishuEventProbe.lastKind)
+  feishuEventProbe.lastOpenIdTail = String(
+    payload?.event?.sender?.sender_id?.open_id || payload?.event?.operator?.open_id || '',
+  ).slice(-6)
+  feishuEventProbe.lastText = String(
+    (() => {
+      try {
+        return JSON.parse(payload?.event?.message?.content ?? '{}')?.text ?? ''
+      } catch {
+        return ''
+      }
+    })(),
+  ).slice(0, 20)
+
+  const result = await handleFeishuEvent(payload)
+  const status = result.status ?? 200
+  feishuEventProbe.lastOk = status < 400
+  feishuEventProbe.lastStatus = status
+  console.log(
+    `[feishu] 收到事件 kind=${feishuEventProbe.lastKind} status=${status} ip=${ip} ` +
+      `openId=…${feishuEventProbe.lastOpenIdTail || '-'} text="${feishuEventProbe.lastText}"`,
+  )
+  persistEventProbe()
+  sendJson(response, status, result.body ?? {})
+}
+
+async function handleFeishuStatus(request, response) {
+  const current = await readStoredState()
+  const state = current.state
+  const settings = state.feishuSettings ?? {}
+  const proto = request.headers['x-forwarded-proto'] || (request.socket.encrypted ? 'https' : 'http')
+  const host = request.headers['x-forwarded-host'] || request.headers.host || 'localhost'
+  const links = state.feishuUserLinks && typeof state.feishuUserLinks === 'object' ? state.feishuUserLinks : {}
+  const feishuRequests = (state.loanRequests ?? []).filter((item) => item.source === 'feishu')
+  // 设置页每次刷新都要看到飞书后台的最新状态（改完配置不用等服务端重启）
+  const appMeta = await getAppCallbackInfo({ fresh: true })
+  sendJson(response, 200, {
+    configured: isFeishuConfigured(),
+    appId: config.feishu.appId ? `${config.feishu.appId.slice(0, 6)}****` : '',
+    hasVerificationToken: Boolean(config.feishu.verificationToken),
+    hasEncryptKey: Boolean(config.feishu.encryptKey),
+    eventsUrl: config.feishu.publicEventsUrl || `${proto}://${host}${config.feishu.eventsPath}`,
+    /** 飞书侧的回调配置；callbackType=websocket 时不会有任何 HTTP 推送 */
+    appMeta,
+    settings: {
+      enabled: settings.enabled !== false,
+      notifyOnReview: settings.notifyOnReview !== false,
+      maxListSize: Number(settings.maxListSize) || 8,
+    },
+    boundUsers: Object.entries(links).map(([openId, link]) => ({
+      // 仅系统管理员可见；open_id 是本应用内的用户标识，不含敏感信息
+      openId,
+      openIdTail: openId.slice(-6),
+      // 占位名（飞书用户xxxxxx）等同于「未登记」，不要当成真实姓名展示
+      name: isPlaceholderName(link?.name) ? '' : link.name,
+      username: link?.username ?? '',
+      linkedAt: link?.linkedAt ?? '',
+      lastSeenAt: link?.lastSeenAt ?? '',
+    })),
+    stats: {
+      total: feishuRequests.length,
+      pending: feishuRequests.filter((item) => item.status === '待审批').length,
+    },
+    /** 飞书到底有没有把事件推过来 —— 排查「机器人无应答」的第一手证据 */
+    lastEvent:
+      feishuEventProbe.received > 0
+        ? { ...feishuEventProbe, persisted: false }
+        : settings.probe && typeof settings.probe === 'object'
+          ? { ...settings.probe, persisted: true }
+          : { ...feishuEventProbe, persisted: false },
+  })
+}
+
+async function handleFeishuSettingsPatch(request, response, session) {
+  const body = await readJson(request)
+  if (!isRecord(body)) {
+    sendJson(response, 400, { error: '参数格式无效' })
+    return
+  }
+  const patch = {}
+  for (const key of ['enabled', 'notifyOnReview']) {
+    if (body[key] === undefined) continue
+    if (typeof body[key] !== 'boolean') {
+      sendJson(response, 400, { error: `${key} 必须是布尔值` })
+      return
+    }
+    patch[key] = body[key]
+  }
+  if (body.maxListSize !== undefined) {
+    const size = Number(body.maxListSize)
+    if (!Number.isInteger(size) || size < 1 || size > 20) {
+      sendJson(response, 400, { error: '单次展示设备数量需为 1-20 之间的整数' })
+      return
+    }
+    patch.maxListSize = size
+  }
+  if (Object.keys(patch).length === 0) {
+    sendJson(response, 400, { error: '没有可更新的字段' })
+    return
+  }
+  const next = await mutateState((draft) => {
+    if (!draft.feishuSettings || typeof draft.feishuSettings !== 'object') draft.feishuSettings = {}
+    Object.assign(draft.feishuSettings, patch)
+    appendAudit(draft, session, '修改飞书领用设置', '设置', '飞书领用', JSON.stringify(patch))
+    return draft.feishuSettings
+  })
+  sendJson(response, 200, { settings: next })
+}
+
+async function handleFeishuTest(request, response) {
+  const body = await readJson(request).catch(() => ({}))
+  const openId = isRecord(body) && typeof body.openId === 'string' ? body.openId.trim() : ''
+  try {
+    await checkFeishuConnection()
+  } catch (error) {
+    sendJson(response, 400, { error: error.message, connected: false })
+    return
+  }
+  if (!openId) {
+    sendJson(response, 200, {
+      connected: true,
+      sent: false,
+      message: '应用凭证有效，可正常获取 tenant_access_token',
+    })
+    return
+  }
+  try {
+    await sendFeishuTestCard(openId)
+    sendJson(response, 200, { connected: true, sent: true })
+  } catch (error) {
+    sendJson(response, 400, { connected: true, sent: false, error: `卡片发送失败：${error.message}` })
+  }
+}
+
+/**
+ * 飞书用户姓名维护。飞书通讯录读取姓名需要额外权限，拿不到时管理员在这里手工指定，
+ * 同时回填该 open_id 名下已有的借用记录，避免台账里一直挂着「飞书用户xxxxxx」。
+ */
+async function handleFeishuUserMaintain(request, response, openId, method, session) {
+  if (!openId || !openId.startsWith('ou_')) {
+    sendJson(response, 400, { error: 'open_id 格式不正确' })
+    return true
+  }
+  if (method === 'DELETE') {
+    await unbindFeishuUser(openId)
+    await mutateState((draft) => {
+      appendAudit(draft, session, '解除飞书用户绑定', '飞书用户', openId, openId)
+    })
+    sendJson(response, 200, { ok: true })
+    return true
+  }
+
+  const body = await readJson(request).catch(() => ({}))
+  const name = isRecord(body) && typeof body.name === 'string' ? body.name : ''
+  try {
+    const link = await saveUserName(openId, name, { by: session?.username || 'admin' })
+    await mutateState((draft) => {
+      appendAudit(draft, session, '修改飞书用户姓名', '飞书用户', link?.name || name, openId)
+    })
+    sendJson(response, 200, { ok: true, name: link?.name || name })
+  } catch (error) {
+    sendJson(response, 400, { error: error.message || '姓名保存失败' })
+  }
+  return true
 }
 
 // ---- 路由入口 ----
@@ -615,6 +1113,11 @@ async function handleApiRequest(request, response) {
     return handleSessionStatus(request, response)
   if (pathname === '/api/auth/logout' && method === 'POST') return handleLogout(request, response)
 
+  // 飞书事件推送必须早于会话校验：请求来自飞书服务器，不带 Cookie。
+  if (pathname === config.feishu.eventsPath && method === 'POST') {
+    return handleFeishuEventPush(request, response)
+  }
+
   if (!pathname.startsWith('/api/')) return false
 
   const session = getSession(request)
@@ -631,13 +1134,62 @@ async function handleApiRequest(request, response) {
     if (pathname === '/api/loan-requests' && ['GET', 'POST'].includes(method))
       return await handleLoanRequests(request, response, session, canManage)
 
+    // 管理员密码只能由系统管理员本人修改，资产管理员无权
+    if (pathname === '/api/admin/security' && method === 'GET') {
+      if (!isAdmin) {
+        sendJson(response, 403, { error: '仅系统管理员可查看账号安全信息' })
+        return true
+      }
+      return await handleAdminSecurityGet(response)
+    }
+    if (pathname === '/api/admin/password' && method === 'POST') {
+      if (!isAdmin) {
+        sendJson(response, 403, { error: '仅系统管理员可修改管理员密码' })
+        return true
+      }
+      return await handleAdminPasswordChange(request, response, session)
+    }
+
     const loanReview = pathname.match(/^\/api\/loan-requests\/([^/]+)\/review$/)
     if (loanReview && method === 'POST') {
       if (!canManage) {
         sendJson(response, 403, { error: '仅管理员或资产管理员可审批领用申请' })
         return true
       }
-      return await handleLoanReview(request, response, loanReview)
+      return await handleLoanReview(request, response, loanReview, session)
+    }
+
+    // 飞书领用：状态查询与设置仅系统管理员可见（含 open_id 尾号等账号线索）
+    if (pathname === '/api/feishu/status' && method === 'GET') {
+      if (!isAdmin) {
+        sendJson(response, 403, { error: '仅系统管理员可查看飞书配置' })
+        return true
+      }
+      return await handleFeishuStatus(request, response)
+    }
+    if (pathname === '/api/feishu/settings' && method === 'PATCH') {
+      if (!isAdmin) {
+        sendJson(response, 403, { error: '仅系统管理员可修改飞书设置' })
+        return true
+      }
+      return await handleFeishuSettingsPatch(request, response, session)
+    }
+    if (pathname === '/api/feishu/test' && method === 'POST') {
+      if (!isAdmin) {
+        sendJson(response, 403, { error: '仅系统管理员可测试飞书连接' })
+        return true
+      }
+      return await handleFeishuTest(request, response)
+    }
+
+    // 飞书用户姓名：通讯录权限不足时由管理员手工修正，同时回填历史借用记录
+    const feishuUserMatch = pathname.match(/^\/api\/feishu\/users\/([^/]+)$/)
+    if (feishuUserMatch && (method === 'PATCH' || method === 'DELETE')) {
+      if (!isAdmin) {
+        sendJson(response, 403, { error: '仅系统管理员可维护飞书用户' })
+        return true
+      }
+      return await handleFeishuUserMaintain(request, response, decodeURIComponent(feishuUserMatch[1]), method, session)
     }
 
     if (pathname === '/api/users' && method === 'GET') {
@@ -658,7 +1210,7 @@ async function handleApiRequest(request, response) {
         sendJson(response, 403, { error: '仅管理员可添加用户' })
         return true
       }
-      return await handleUserCreate(request, response)
+      return await handleUserCreate(request, response, session)
     }
     const userDelete = pathname.match(/^\/api\/users\/([^/]+)$/)
     if (userDelete && method === 'DELETE') {
@@ -668,7 +1220,9 @@ async function handleApiRequest(request, response) {
       }
       const username = decodeURIComponent(userDelete[1])
       const users = await mutateState((draft) => {
+        const removed = draft.users.find((item) => item.username === username)
         draft.users = draft.users.filter((item) => item.username !== username)
+        appendAudit(draft, session, '删除用户', '用户', removed?.displayName ?? username, username)
         return draft.users
       })
       sendJson(
@@ -684,6 +1238,23 @@ async function handleApiRequest(request, response) {
       return true
     }
 
+    if (pathname === '/api/audit-logs' && method === 'GET') {
+      const current = await readStoredState()
+      sendJson(response, 200, Array.isArray(current.state.auditLogs) ? current.state.auditLogs : [])
+      return true
+    }
+    if (pathname === '/api/notifications/test' && method === 'POST') {
+      if (!isAdmin) {
+        sendJson(response, 403, { error: '仅系统管理员可测试推送' })
+        return true
+      }
+      try {
+        sendJson(response, 200, await sendTestNotification())
+      } catch (error) {
+        sendJson(response, 400, { error: error.message })
+      }
+      return true
+    }
     if (pathname === '/api/state' && method === 'GET') return await handleStateGet(response)
     if (pathname === '/api/state/initialize' && method === 'POST') {
       if (!isAdmin) {
@@ -697,43 +1268,45 @@ async function handleApiRequest(request, response) {
         sendJson(response, 403, { error: '仅系统管理员可修改系统设置' })
         return true
       }
-      return await handleStatePatch(request, response)
+      return await handleStatePatch(request, response, session)
     }
     if (pathname === '/api/assets' && method === 'POST')
-      return await handleAssetUpsert(request, response)
+      return await handleAssetUpsert(request, response, session)
+    if (pathname === '/api/assets/batch-update' && method === 'POST')
+      return await handleAssetBatchUpdate(request, response, session)
     const assetDelete = pathname.match(/^\/api\/assets\/([^/]+)$/)
     if (assetDelete && method === 'DELETE')
-      return await handleAssetDelete(decodeURIComponent(assetDelete[1]), response)
+      return await handleAssetDelete(decodeURIComponent(assetDelete[1]), response, session)
     if (pathname === '/api/asset-transactions' && method === 'POST')
-      return await handleAssetTransaction(request, response)
+      return await handleAssetTransaction(request, response, session)
     if (pathname === '/api/software-assets' && method === 'POST')
-      return await handleSoftwareAssetUpsert(request, response)
+      return await handleSoftwareAssetUpsert(request, response, session)
     const softwareDelete = pathname.match(/^\/api\/software-assets\/([^/]+)$/)
     if (softwareDelete && method === 'DELETE')
-      return await handleSoftwareAssetDelete(decodeURIComponent(softwareDelete[1]), response)
+      return await handleSoftwareAssetDelete(decodeURIComponent(softwareDelete[1]), response, session)
     if (pathname === '/api/virtual-assets' && method === 'POST')
-      return await handleVirtualAssetUpsert(request, response)
+      return await handleVirtualAssetUpsert(request, response, session)
     const virtualDelete = pathname.match(/^\/api\/virtual-assets\/([^/]+)$/)
     if (virtualDelete && method === 'DELETE')
-      return await handleVirtualAssetDelete(decodeURIComponent(virtualDelete[1]), response)
+      return await handleVirtualAssetDelete(decodeURIComponent(virtualDelete[1]), response, session)
     if (pathname === '/api/keyboard-mouse' && method === 'POST')
-      return await handleKeyboardMouseUpsert(request, response)
+      return await handleKeyboardMouseUpsert(request, response, session)
     const keyboardMouseDelete = pathname.match(/^\/api\/keyboard-mouse\/([^/]+)$/)
     if (keyboardMouseDelete && method === 'DELETE')
-      return await handleKeyboardMouseDelete(decodeURIComponent(keyboardMouseDelete[1]), response)
+      return await handleKeyboardMouseDelete(decodeURIComponent(keyboardMouseDelete[1]), response, session)
     if (pathname === '/api/snapshot' && method === 'PUT') {
       if (!isAdmin) {
         sendJson(response, 403, { error: '仅系统管理员可导入备份' })
         return true
       }
-      return await handleSnapshot(request, response)
+      return await handleSnapshot(request, response, session)
     }
     if (pathname === '/api/reset' && method === 'POST') {
       if (!isAdmin) {
         sendJson(response, 403, { error: '仅系统管理员可清空数据' })
         return true
       }
-      return await handleReset(response)
+      return await handleReset(response, session)
     }
 
     sendJson(response, 404, { error: 'API 不存在' })

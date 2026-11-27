@@ -31,7 +31,7 @@ async function submitLogin() {
 <template>
   <main class="login-page">
     <a-card class="login-card" :bordered="false">
-      <img class="login-logo" src="/logo.svg" alt="Logo" />
+      <img class="login-logo" :src="sitePreferences.logoDataUrl || '/logo.svg'" alt="Logo" />
       <a-typography-title :level="2">{{ sitePreferences.siteTitle }}</a-typography-title>
       <a-typography-paragraph type="secondary">登录资产管理空间</a-typography-paragraph>
       <a-form :model="credentials" layout="vertical" @finish="submitLogin">

@@ -6,6 +6,7 @@ interface FieldSpec {
   label: string
   key: string
   kind?: 'boolean' | 'number'
+  read?: (record: Record<string, unknown>) => string | number
 }
 
 interface SheetConfig<T> {
@@ -15,6 +16,7 @@ interface SheetConfig<T> {
 }
 
 function fieldValue(record: Record<string, unknown>, field: FieldSpec): string | number {
+  if (field.read) return field.read(record)
   const value = record[field.key]
   if (field.kind === 'boolean') return value ? '是' : '否'
   if (field.kind === 'number') return typeof value === 'number' ? value : 0
@@ -49,6 +51,7 @@ function buildWorkbookSheets(
         { label: '采购金额', key: 'price', kind: 'number' },
         { label: '资产状态', key: 'status' },
         { label: '资产状况', key: 'condition' },
+        { label: '可借用', key: 'lendable' },
         { label: '借用人', key: 'borrower' },
         { label: '领用日期', key: 'loanDate' },
         { label: '预计归还', key: 'dueDate' },
@@ -89,8 +92,29 @@ function buildWorkbookSheets(
         { label: '资源提供方', key: 'provider' },
         { label: '年费用', key: 'price', kind: 'number' },
         { label: '资产状态', key: 'status' },
-        { label: '到期提醒', key: 'reminderEnabled' },
-        { label: '提前提醒天数', key: 'reminderDays', kind: 'number' },
+        {
+          label: '到期提醒',
+          key: 'reminder.enabled',
+          read: (row) => {
+            const reminder = row['reminder']
+            return reminder && typeof reminder === 'object' && 'enabled' in reminder
+              ? reminder.enabled
+                ? '是'
+                : '否'
+              : '否'
+          },
+        },
+        {
+          label: '提前提醒天数',
+          key: 'reminder.days',
+          kind: 'number',
+          read: (row) => {
+            const reminder = row['reminder']
+            return reminder && typeof reminder === 'object' && 'days' in reminder
+              ? Number(reminder.days) || 0
+              : 0
+          },
+        },
         { label: '备注', key: 'notes' },
       ],
     },
@@ -98,6 +122,7 @@ function buildWorkbookSheets(
       sheetName: '键鼠登记',
       rows: (snapshot.keyboardMouseRecords ?? []) as unknown as Array<Record<string, unknown>>,
       fields: [
+        { label: '记录编号', key: 'id' },
         { label: '姓名', key: 'name' },
         { label: '电脑类型', key: 'computerType' },
         { label: '无线鼠标款式', key: 'mouseType' },
@@ -240,6 +265,8 @@ export function parseSnapshotFromXlsx(
         condition === '维修中' || condition === '已报废'
           ? condition
           : ('良好' as '良好' | '维修中' | '已报废'),
+      lendable:
+        cell(row, '可借用') === '不可借用' ? ('不可借用' as const) : ('可借用' as const),
       borrower: borrower || undefined,
       loanDate: cell(row, '领用日期') || undefined,
       dueDate: cell(row, '预计归还') || undefined,

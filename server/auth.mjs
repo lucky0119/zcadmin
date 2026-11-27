@@ -21,10 +21,33 @@ function safeCompare(left, right) {
   return leftBuffer.length === rightBuffer.length && timingSafeEqual(leftBuffer, rightBuffer)
 }
 
-export function verifyAdminPassword(password) {
+/**
+ * 校验管理员密码。
+ *
+ * 优先用后台「安全设置」里改过的新密码（库里存 scrypt 哈希）；
+ * 从未改过时回退到环境变量 ADMIN_PASSWORD —— 这样既有部署升级后密码不变，
+ * 也留了一条「数据库里的哈希坏掉 / 忘记密码」时的兜底入口。
+ */
+export function verifyAdminPassword(password, storedHash) {
+  if (typeof storedHash === 'string' && storedHash) return verifyPassword(password, storedHash)
   const left = Buffer.from(password)
   const right = Buffer.from(config.adminPassword)
   return left.length === right.length && timingSafeEqual(left, right)
+}
+
+/**
+ * 让某个账号的会话失效。keepToken 用于「保留当前这台设备」，
+ * 改密码时把其他设备的登录一次性踢掉。
+ */
+export function revokeSessions(username, keepToken = '') {
+  let revoked = 0
+  for (const [token, session] of sessions) {
+    if (session.username !== username) continue
+    if (keepToken && token === keepToken) continue
+    sessions.delete(token)
+    revoked += 1
+  }
+  return revoked
 }
 
 export function createSession(username, role) {
