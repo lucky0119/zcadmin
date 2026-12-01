@@ -20,6 +20,7 @@
  * 运行：node scripts/test-feishu-loan.mjs
  */
 import { createServer } from 'node:http'
+import { once } from 'node:events'
 import { mkdtemp, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -362,7 +363,7 @@ async function main() {
 
   // 12. HTTP 端点：challenge 放行、伪造事件 403
   const { spawn } = await import('node:child_process')
-  const server = spawn(process.execPath, ['server/index.mjs'], {
+  let server = spawn(process.execPath, ['server/index.mjs'], {
     env: { ...process.env, PORT: String(APP_PORT), HOST: '127.0.0.1' },
     stdio: ['ignore', 'pipe', 'pipe'],
   })
@@ -404,6 +405,41 @@ async function main() {
   })
   assert.equal(noTokenRes.status, 403, '不带 token 的事件必须拒绝')
   ok('缺少 Verification Token 的事件返回 403')
+
+  const persistedEvent = eventMessage(OPEN_ID, '借', 'om_restart_persistent')
+  persistedEvent.header.event_id = 'ev_restart_persistent'
+  const sentBeforePersistentEvent = sent.length
+  const firstDelivery = await fetch(`${base}/api/feishu/events`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(persistedEvent),
+  })
+  assert.equal(firstDelivery.status, 200)
+  assert.equal(sent.length, sentBeforePersistentEvent + 1)
+  server.kill()
+  await once(server, 'exit')
+  server = spawn(process.execPath, ['server/index.mjs'], {
+    env: { ...process.env, PORT: String(APP_PORT), HOST: '127.0.0.1' },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  })
+  server.stderr.on('data', () => {})
+  server.stdout.on('data', () => {})
+  for (let i = 0; i < 60; i += 1) {
+    try {
+      const res = await fetch(`${base}/api/health`)
+      if (res.ok) break
+    } catch {
+      await new Promise((resolve) => setTimeout(resolve, 100))
+    }
+  }
+  const replayAfterRestart = await fetch(`${base}/api/feishu/events`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(persistedEvent),
+  })
+  assert.equal(replayAfterRestart.status, 200)
+  assert.equal(sent.length, sentBeforePersistentEvent + 1, '进程重启后同一事件也不得再次发卡')
+  ok('飞书消息幂等记录跨服务进程重启保留')
 
   const unauthRes = await fetch(`${base}/api/feishu/status`)
   assert.equal(unauthRes.status, 401)

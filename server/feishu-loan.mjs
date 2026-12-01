@@ -11,7 +11,13 @@
  * 避免「飞书能借、页面借不了」这类双标问题。
  */
 import { randomBytes } from 'node:crypto'
-import { readStoredState, mutateState } from './state-store.mjs'
+import {
+  claimFeishuEvent,
+  completeFeishuEvent,
+  readStoredState,
+  mutateState,
+  releaseFeishuEvent,
+} from './state-store.mjs'
 import { isLendableAsset, localDateKey } from './validation.mjs'
 import { appendAudit } from './audit.mjs'
 import { lookupCpu } from './cpu-score.mjs'
@@ -101,34 +107,11 @@ function extractText(messageType, rawContent) {
   }
 }
 
-/** 飞书会重推未及时响应的事件，用 event_id 做幂等 */
-const seenEvents = new Map()
-const SEEN_TTL_MS = 10 * 60 * 1000
-
 /**
- * 内存幂等只挡得住「10 分钟内、且没重启过」的重推。
- * 实测飞书会把几小时前的事件**带着原来的 message_id** 再推一次（有时隔 30 分钟到一个小时），
- * 我们照旧用旧 message_id 回复，用户就会莫名收到第二张「可领用设备」。
- * 所以再叠两层：按 message_id 持久化去重（24h）+ 过旧的消息直接忽略。
+ * 飞书会重推事件；幂等键由持久化存储以 24 小时租约管理，
+ * message_id 优先于 event_id，以兼容重推时 event_id 变化的情况。
  */
-const HANDLED_TTL_MS = 24 * 60 * 60 * 1000
 const MESSAGE_MAX_AGE_MS = 10 * 60 * 1000
-const HANDLED_MAX_ENTRIES = 300
-
-function markSeen(eventId) {
-  if (!eventId) return false
-  const now = Date.now()
-  for (const [key, at] of seenEvents) {
-    if (now - at > SEEN_TTL_MS) seenEvents.delete(key)
-  }
-  if (seenEvents.has(eventId)) return true
-  seenEvents.set(eventId, now)
-  if (seenEvents.size > 500) {
-    const oldest = seenEvents.keys().next().value
-    if (oldest) seenEvents.delete(oldest)
-  }
-  return false
-}
 
 // ---- 卡片构造 ----
 
@@ -938,35 +921,14 @@ async function handleCardAction(evt) {
   return { toast: { type: 'warning', content: '未识别的操作' } }
 }
 
-/** 清掉过期 / 超量的已处理记录，避免 feishuSettings 越写越大 */
+/** 兼容部署升级前保存在 feishuSettings 中的已处理消息记录 */
 function pruneHandled(map) {
   const now = Date.now()
   const out = {}
   for (const [key, at] of Object.entries(map ?? {})) {
-    if (typeof at === 'number' && now - at < HANDLED_TTL_MS) out[key] = at
-  }
-  const keys = Object.keys(out)
-  if (keys.length > HANDLED_MAX_ENTRIES) {
-    keys.sort((a, b) => out[a] - out[b])
-    for (const key of keys.slice(0, keys.length - HANDLED_MAX_ENTRIES)) delete out[key]
+    if (typeof at === 'number' && now - at < 24 * 60 * 60 * 1000) out[key] = at
   }
   return out
-}
-
-/** 记下这条消息已经回过卡片，重推时不再重复发 */
-async function markMessageHandled(messageId) {
-  if (!messageId) return
-  try {
-    await mutateState((draft) => {
-      if (!draft.feishuSettings || typeof draft.feishuSettings !== 'object') draft.feishuSettings = {}
-      const handled = pruneHandled(draft.feishuSettings.handledMessages)
-      handled[messageId] = Date.now()
-      draft.feishuSettings.handledMessages = handled
-      return handled
-    })
-  } catch (error) {
-    console.warn(`记录已处理消息失败（message_id=${messageId}）：${error.message}`)
-  }
 }
 
 /**
@@ -982,52 +944,71 @@ export async function handleFeishuEvent(payload) {
   if (evt.kind === 'unknown') {
     return { status: 200, body: {} }
   }
-  if (markSeen(evt.eventId)) {
-    return { status: 200, body: {} }
-  }
   if (!evt.openId) {
     return { status: 200, body: {} }
   }
 
   const current = await readStoredState()
   const settings = current.state.feishuSettings ?? {}
-  if (settings.enabled === false) {
-    const hint = '飞书领用功能已在后台关闭，请联系资产管理员开启。'
-    if (evt.kind === 'message' && evt.messageId) await replyText(evt.messageId, hint).catch(() => {})
-    return { status: 200, body: evt.kind === 'card' ? { toast: { type: 'error', content: hint } } : {} }
-  }
-
-  // 同一个 message_id 只回一次卡；几分钟前的老消息被重推时直接吞掉
   if (evt.kind === 'message' && evt.messageId) {
     const handled = pruneHandled(settings.handledMessages)
     if (handled[evt.messageId]) {
-      console.log(`[feishu] 跳过重复推送的消息 message_id=${evt.messageId}`)
-      return { status: 200, body: {} }
-    }
-    if (evt.messageTime && Date.now() - evt.messageTime > MESSAGE_MAX_AGE_MS) {
-      const minutes = Math.round((Date.now() - evt.messageTime) / 60000)
-      console.log(`[feishu] 跳过过期消息（${minutes} 分钟前发送）message_id=${evt.messageId}`)
-      await markMessageHandled(evt.messageId)
+      console.log(`[feishu] 跳过升级前重复消息 message_id=${evt.messageId}`)
       return { status: 200, body: {} }
     }
   }
+  const eventKey =
+    evt.kind === 'message' && evt.messageId
+      ? `message:${evt.messageId}`
+      : evt.eventId
+        ? `event:${evt.eventId}`
+        : ''
+  const ownerToken = eventKey ? await claimFeishuEvent(eventKey) : ''
+  if (eventKey && !ownerToken) {
+    console.log(`[feishu] 跳过重复推送 key=${eventKey}`)
+    return { status: 200, body: {} }
+  }
 
   try {
+    if (settings.enabled === false) {
+      const hint = '飞书领用功能已在后台关闭，请联系资产管理员开启。'
+      if (evt.kind === 'message' && evt.messageId) {
+        await replyText(evt.messageId, hint).catch(() => {})
+      }
+      if (ownerToken) await completeFeishuEvent(eventKey, ownerToken)
+      return {
+        status: 200,
+        body: evt.kind === 'card' ? { toast: { type: 'error', content: hint } } : {},
+      }
+    }
+
+    // 同一个 message_id 只回一次卡；几分钟前的老消息被重推时直接吞掉
+    if (evt.kind === 'message' && evt.messageId) {
+      if (evt.messageTime && Date.now() - evt.messageTime > MESSAGE_MAX_AGE_MS) {
+        const minutes = Math.round((Date.now() - evt.messageTime) / 60000)
+        console.log(`[feishu] 跳过过期消息（${minutes} 分钟前发送）message_id=${evt.messageId}`)
+        if (ownerToken) await completeFeishuEvent(eventKey, ownerToken)
+        return { status: 200, body: {} }
+      }
+    }
+
     if (evt.kind === 'message') {
       const body = await handleMessage(evt)
-      await markMessageHandled(evt.messageId)
+      if (ownerToken) await completeFeishuEvent(eventKey, ownerToken)
       return { status: 200, body }
     }
     const body = await handleCardAction(evt)
+    if (ownerToken) await completeFeishuEvent(eventKey, ownerToken)
     return { status: 200, body }
   } catch (error) {
     console.error('飞书事件处理失败:', error)
     const hint = `处理失败：${error.message}`
     if (evt.kind === 'message' && evt.messageId) {
-      await markMessageHandled(evt.messageId)
       await replyText(evt.messageId, hint).catch(() => {})
+      if (ownerToken) await completeFeishuEvent(eventKey, ownerToken)
       return { status: 200, body: {} }
     }
+    if (ownerToken) await releaseFeishuEvent(eventKey, ownerToken)
     return { status: 200, body: { toast: { type: 'error', content: hint } } }
   }
 }

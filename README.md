@@ -30,7 +30,7 @@ pnpm install
 cp .env.example .env.local
 ```
 
-编辑 `.env.local`，填写 MySQL 密码和 `ADMIN_PASSWORD`。MySQL 中需预先创建 `yhasset` 数据库，并确保数据库用户具有建表、查询、新增、更新及删除权限。服务首次连接时会自动创建资产、借还记录、设置和初始化状态表；旧版 `zcadmin_state` 表或 `data/site-data.json` 会在新表为空时迁移。资产与借还记录按记录分行保存，设置按类型存储；新数据库默认从空数据开始，不会自动写入演示资产。
+编辑 `.env.local`，填写 MySQL 密码和 `ADMIN_PASSWORD`。MySQL 中需预先创建 `yhasset` 数据库，并确保数据库用户具有建表、查询、新增、更新及删除权限。服务首次连接时会自动创建资产、借还记录、设置、会话、飞书事件幂等、审计归档和初始化状态表；旧版 `zcadmin_state` 表或 `data/site-data.json` 会在新表为空时迁移。资产与借还记录按记录分行保存，设置按类型存储；新数据库默认从空数据开始，不会自动写入演示资产。
 
 ### Compile and Hot-Reload for Development
 
@@ -79,6 +79,13 @@ pnpm test:server
   DELETE FROM zcadmin_settings WHERE setting_key = 'adminCredentials';
   ```
 - 该字段（含哈希）不会通过任何 API 下发，`GET /api/state` 等接口均会剔除。
+- 服务端会话只将令牌的 SHA-256 哈希和会话信息保存到 MySQL，支持服务重启及多实例共享；明确启用的本地 JSON 测试模式使用权限为 `0600` 的独立运行时文件。
+
+## 操作审计归档与飞书幂等
+
+- 审计日志在一年内保留于活动设置记录；后台每日自动把更早记录转存到 `zcadmin_audit_archive`，审计页面仍会合并查询活动与归档记录。归档不会自动删除。
+- 飞书事件按 `message_id`（消息）或 `event_id`（卡片事件）持久化去重，记录保留 24 小时，并使用处理租约避免多实例同时执行同一事件。
+- 定时到期通知会先持久化当天推送尝试状态。网络失败时送达结果可能未知，因此当天不自动重试以避免重复消息；日志会区分网络、HTTP、响应格式和飞书业务错误。管理员可通过“测试推送”手动验证通道。
 
 ## 飞书领用（员工免登录申请借用 / 归还）
 

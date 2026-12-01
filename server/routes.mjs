@@ -16,6 +16,7 @@ import {
   defaultState,
   initializeStoredState,
   mutateState,
+  readAuditLogs,
   readStoredState,
 } from './state-store.mjs'
 import {
@@ -105,7 +106,7 @@ async function handleLogin(request, response) {
       sendJson(response, 401, { error: '账号或密码不正确，请重试' })
       return
     }
-    const token = createSession(username, role)
+    const token = await createSession(username, role)
     sendJson(
       response,
       200,
@@ -180,15 +181,15 @@ async function handleAdminPasswordChange(request, response, session) {
       return draft.adminCredentials
     })
     // 只保留当前这台设备的会话，其他设备的登录立刻失效，避免旧密码的会话残留
-    const revokedSessions = revokeSessions('admin', session.token)
+    const revokedSessions = await revokeSessions('admin', session.token)
     sendJson(response, 200, { ok: true, revokedSessions })
   } catch (error) {
     sendJson(response, error.statusCode || 400, { error: error.message })
   }
 }
 
-function handleSessionStatus(request, response) {
-  const session = getSession(request)
+async function handleSessionStatus(request, response) {
+  const session = await getSession(request)
   if (!session) {
     sendJson(response, 200, { authenticated: false })
     return
@@ -196,9 +197,9 @@ function handleSessionStatus(request, response) {
   sendJson(response, 200, { authenticated: true, role: session.role, username: session.username })
 }
 
-function handleLogout(request, response) {
+async function handleLogout(request, response) {
   const token = parseCookies(request.headers.cookie)[config.sessionCookie]
-  destroySession(token)
+  await destroySession(token)
   sendJson(
     response,
     200,
@@ -499,7 +500,14 @@ async function handleStatePatch(request, response, session) {
     }
   }
   const next = await mutateState((draft) => {
-    Object.assign(draft, body)
+    const { notificationPreferences, ...otherPreferences } = body
+    Object.assign(draft, otherPreferences)
+    if (notificationPreferences) {
+      draft.notificationPreferences = {
+        ...draft.notificationPreferences,
+        ...notificationPreferences,
+      }
+    }
     appendAudit(draft, session, '修改系统设置', '设置', Object.keys(body).join('、'))
     return draft
   })
@@ -1120,7 +1128,7 @@ async function handleApiRequest(request, response) {
 
   if (!pathname.startsWith('/api/')) return false
 
-  const session = getSession(request)
+  const session = await getSession(request)
   if (!session) {
     sendJson(response, 401, { error: '登录已失效，请重新登录' })
     return true
@@ -1219,6 +1227,7 @@ async function handleApiRequest(request, response) {
         return true
       }
       const username = decodeURIComponent(userDelete[1])
+      if (username !== 'admin') await revokeSessions(username)
       const users = await mutateState((draft) => {
         const removed = draft.users.find((item) => item.username === username)
         draft.users = draft.users.filter((item) => item.username !== username)
@@ -1239,8 +1248,7 @@ async function handleApiRequest(request, response) {
     }
 
     if (pathname === '/api/audit-logs' && method === 'GET') {
-      const current = await readStoredState()
-      sendJson(response, 200, Array.isArray(current.state.auditLogs) ? current.state.auditLogs : [])
+      sendJson(response, 200, await readAuditLogs())
       return true
     }
     if (pathname === '/api/notifications/test' && method === 'POST') {

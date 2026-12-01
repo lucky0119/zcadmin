@@ -7,6 +7,8 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
+import { appendAudit } from './audit.mjs'
+import { postWebhook } from './notifications.mjs'
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -171,7 +173,17 @@ test('authenticated API persists JSON data across server restarts', async () => 
     assert.equal(stateFile.loanLogs.length, 2)
 
     await stopServer(running.child)
+    const cookieBeforeRestart = cookie
     running = await startServer(port, dataFile)
+    assert.equal(
+      (
+        await fetch(`${running.baseUrl}/api/state`, {
+          headers: { Cookie: cookieBeforeRestart },
+        })
+      ).status,
+      200,
+      '服务重启后原会话应仍有效',
+    )
     cookie = await login(running.baseUrl)
     const persistedResponse = await fetch(`${running.baseUrl}/api/state`, { headers: { Cookie: cookie } })
     assert.equal(persistedResponse.status, 200)
@@ -187,9 +199,86 @@ test('authenticated API persists JSON data across server restarts', async () => 
     assert.equal(deleted.status, 200)
     const finalState = await fetch(`${running.baseUrl}/api/state`, { headers: { Cookie: cookie } })
     assert.deepEqual((await finalState.json()).assets, [])
+
+    const userCreated = await fetch(`${running.baseUrl}/api/users`, {
+      method: 'POST',
+      headers: { Cookie: cookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        username: 'delete-session-user',
+        password: 'test-password',
+        displayName: '待删除用户',
+        role: 'user',
+      }),
+    })
+    assert.equal(userCreated.status, 200)
+    const userLogin = await fetch(`${running.baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'delete-session-user', password: 'test-password' }),
+    })
+    assert.equal(userLogin.status, 200)
+    const userCookie = userLogin.headers.get('set-cookie')?.split(';', 1)[0]
+    assert.ok(userCookie)
+    assert.equal(
+      (await fetch(`${running.baseUrl}/api/user/state`, { headers: { Cookie: userCookie } })).status,
+      200,
+    )
+    assert.equal(
+      (
+        await fetch(`${running.baseUrl}/api/users/delete-session-user`, {
+          method: 'DELETE',
+          headers: { Cookie: cookie },
+        })
+      ).status,
+      200,
+    )
+    assert.equal(
+      (await fetch(`${running.baseUrl}/api/user/state`, { headers: { Cookie: userCookie } })).status,
+      401,
+      '删除用户应立即撤销其会话',
+    )
   } finally {
     await stopServer(running.child)
     await rm(dataDirectory, { recursive: true, force: true })
+  }
+})
+
+test('audit history is not truncated at 500 entries', () => {
+  const state = { users: [], auditLogs: [] }
+  for (let index = 0; index < 501; index += 1) {
+    appendAudit(state, { username: 'admin', role: 'admin' }, 'test', 'test', String(index))
+  }
+  assert.equal(state.auditLogs.length, 501)
+})
+
+test('webhook failures distinguish transport, HTTP and business errors', async () => {
+  const originalFetch = globalThis.fetch
+  try {
+    globalThis.fetch = async () => {
+      throw new TypeError('connection refused')
+    }
+    await assert.rejects(postWebhook('https://webhook.invalid', 'test'), {
+      kind: 'network',
+    })
+
+    globalThis.fetch = async () => new Response('upstream unavailable', { status: 503 })
+    await assert.rejects(postWebhook('https://webhook.invalid', 'test'), {
+      kind: 'http',
+      status: 503,
+    })
+
+    globalThis.fetch = async () =>
+      new Response(JSON.stringify({ code: 19021, msg: 'rate limited' }), { status: 200 })
+    await assert.rejects(postWebhook('https://webhook.invalid', 'test'), {
+      kind: 'business',
+      code: 19021,
+    })
+
+    globalThis.fetch = async () =>
+      new Response(JSON.stringify({ StatusCode: 0, StatusMessage: 'success' }), { status: 200 })
+    await assert.doesNotReject(postWebhook('https://webhook.invalid', 'test'))
+  } finally {
+    globalThis.fetch = originalFetch
   }
 })
 

@@ -11,6 +11,9 @@ const draft = ref({
   webhookUrl: '',
   daysBefore: 7,
   lastSentDate: '',
+  lastAttemptDate: '',
+  lastAttemptStatus: '',
+  lastAttemptError: '',
 })
 
 onMounted(async () => {
@@ -62,8 +65,32 @@ async function test() {
   <a-card title="到期提醒推送" :bordered="false" class="settings-card-gap">
     <template #extra><a-tag>群机器人</a-tag></template>
     <a-typography-paragraph type="secondary">
-      开启后服务每天检查一次资产归还、软件授权与虚拟资源的到期情况，并推送到飞书群。多台服务器请只在主服务器开启，避免重复推送。
+      开启后服务每天检查一次资产归还、软件授权与虚拟资源的到期情况，并推送到飞书群。多台服务器请只在主服务器开启，避免重复推送。推送失败后当天不会自动重试，避免网络超时但消息已送达时重复通知。
     </a-typography-paragraph>
+    <a-alert
+      v-if="draft.lastAttemptStatus === 'failed'"
+      class="notification-result"
+      type="error"
+      show-icon
+      message="上次推送失败；系统当天不会自动重试"
+      :description="draft.lastAttemptError || '未记录详细错误'"
+    />
+    <a-alert
+      v-else-if="draft.lastAttemptStatus === 'sending'"
+      class="notification-result"
+      type="warning"
+      show-icon
+      message="推送结果尚未确认；系统当天不会自动重试"
+      :description="`尝试日期：${draft.lastAttemptDate || '未知'}。可先检查飞书群，再手动发送测试消息。`"
+    />
+    <a-alert
+      v-else-if="draft.lastAttemptStatus === 'sent'"
+      class="notification-result"
+      type="success"
+      show-icon
+      message="最近一次定时推送成功"
+      :description="`尝试日期：${draft.lastAttemptDate || '未知'}`"
+    />
     <a-form layout="vertical">
       <a-row :gutter="16">
         <a-col :xs="24" :sm="8">
@@ -104,5 +131,8 @@ async function test() {
 .notification-hint {
   color: #83869a;
   font-size: 12px;
+}
+.notification-result {
+  margin-bottom: 16px;
 }
 </style>

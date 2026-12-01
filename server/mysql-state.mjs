@@ -6,6 +6,9 @@ const tables = {
   settings: 'zcadmin_settings',
   metadata: 'zcadmin_metadata',
   legacy: 'zcadmin_state',
+  sessions: 'zcadmin_sessions',
+  feishuEvents: 'zcadmin_feishu_events',
+  auditArchive: 'zcadmin_audit_archive',
 }
 const settingKeys = [
   'displayPreferences',
@@ -25,6 +28,7 @@ const settingKeys = [
 
 let pool
 let setup
+let operationalTables
 
 function getPool() {
   if (pool) return pool
@@ -47,6 +51,46 @@ function getPool() {
     connectionLimit: 10,
   })
   return pool
+}
+
+async function ensureOperationalTables() {
+  if (!operationalTables) {
+    operationalTables = (async () => {
+      const connectionPool = getPool()
+      await connectionPool.query(`
+        CREATE TABLE IF NOT EXISTS ${tables.sessions} (
+          token_hash CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL PRIMARY KEY,
+          username VARCHAR(100) NOT NULL,
+          role VARCHAR(20) NOT NULL,
+          expires_at BIGINT UNSIGNED NOT NULL,
+          INDEX idx_zcadmin_sessions_username (username),
+          INDEX idx_zcadmin_sessions_expiry (expires_at)
+        ) ENGINE=InnoDB
+      `)
+      await connectionPool.query(`
+        CREATE TABLE IF NOT EXISTS ${tables.feishuEvents} (
+          event_key VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL PRIMARY KEY,
+          owner_token CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+          status VARCHAR(16) NOT NULL,
+          lease_until BIGINT UNSIGNED NOT NULL,
+          expires_at BIGINT UNSIGNED NOT NULL,
+          INDEX idx_zcadmin_feishu_events_expiry (expires_at)
+        ) ENGINE=InnoDB
+      `)
+      await connectionPool.query(`
+        CREATE TABLE IF NOT EXISTS ${tables.auditArchive} (
+          audit_id VARCHAR(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL PRIMARY KEY,
+          event_at DATETIME(3) NOT NULL,
+          audit_json JSON NOT NULL,
+          INDEX idx_zcadmin_audit_archive_event_at (event_at)
+        ) ENGINE=InnoDB
+      `)
+    })().catch((error) => {
+      operationalTables = undefined
+      throw error
+    })
+  }
+  await operationalTables
 }
 
 function parseJson(value, label) {
@@ -78,6 +122,9 @@ function parseState(rows, defaultState, initialized) {
       webhookUrl: '',
       daysBefore: 7,
       lastSentDate: '',
+      lastAttemptDate: '',
+      lastAttemptStatus: '',
+      lastAttemptError: '',
     }
   }
   if (!state.feishuSettings || typeof state.feishuSettings !== 'object') {
@@ -136,6 +183,7 @@ async function readLegacyState(connection, defaultState, readLegacyFile) {
 
 async function setupTables(defaultState, readLegacyFile) {
   const connectionPool = getPool()
+  await ensureOperationalTables()
   await connectionPool.query(`
     CREATE TABLE IF NOT EXISTS ${tables.assets} (
       asset_id VARCHAR(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL PRIMARY KEY,
@@ -315,4 +363,178 @@ export async function initializeMySqlState(defaultState, readLegacyFile, initial
   } finally {
     connection.release()
   }
+}
+
+export async function createMySqlSession(tokenHash, session) {
+  await ensureOperationalTables()
+  const connectionPool = getPool()
+  await connectionPool.query(
+    `INSERT INTO ${tables.sessions} (token_hash, username, role, expires_at) VALUES (?, ?, ?, ?)`,
+    [tokenHash, session.username, session.role, session.expiresAt],
+  )
+  await connectionPool.query(
+    `DELETE FROM ${tables.sessions} WHERE expires_at <= ? LIMIT 500`,
+    [Date.now()],
+  )
+}
+
+export async function getMySqlSession(tokenHash, now, expiresAt) {
+  await ensureOperationalTables()
+  const connectionPool = getPool()
+  const [rows] = await connectionPool.query(
+    `SELECT username, role, expires_at FROM ${tables.sessions} WHERE token_hash = ?`,
+    [tokenHash],
+  )
+  const session = rows[0]
+  if (!session || Number(session.expires_at) <= now) {
+    if (session) await connectionPool.query(`DELETE FROM ${tables.sessions} WHERE token_hash = ?`, [tokenHash])
+    return null
+  }
+  await connectionPool.query(
+    `UPDATE ${tables.sessions} SET expires_at = ? WHERE token_hash = ?`,
+    [expiresAt, tokenHash],
+  )
+  return { username: session.username, role: session.role, expiresAt }
+}
+
+export async function deleteMySqlSession(tokenHash) {
+  await ensureOperationalTables()
+  await getPool().query(`DELETE FROM ${tables.sessions} WHERE token_hash = ?`, [tokenHash])
+}
+
+export async function revokeMySqlSessions(username, keepTokenHash = '') {
+  await ensureOperationalTables()
+  const [result] = await getPool().query(
+    keepTokenHash
+      ? `DELETE FROM ${tables.sessions} WHERE username = ? AND token_hash <> ?`
+      : `DELETE FROM ${tables.sessions} WHERE username = ?`,
+    keepTokenHash ? [username, keepTokenHash] : [username],
+  )
+  return result.affectedRows
+}
+
+export async function claimMySqlFeishuEvent(eventKey, ownerToken, now, leaseUntil, expiresAt) {
+  await ensureOperationalTables()
+  const connection = await getPool().getConnection()
+  try {
+    await connection.beginTransaction()
+    await connection.query(
+      `DELETE FROM ${tables.feishuEvents} WHERE expires_at <= ? LIMIT 500`,
+      [now],
+    )
+    const [insertResult] = await connection.query(
+      `INSERT IGNORE INTO ${tables.feishuEvents} `
+        + '(event_key, owner_token, status, lease_until, expires_at) VALUES (?, ?, ?, ?, ?)',
+      [eventKey, ownerToken, 'processing', leaseUntil, expiresAt],
+    )
+    if (insertResult.affectedRows === 1) {
+      await connection.commit()
+      return ownerToken
+    }
+    const [rows] = await connection.query(
+      `SELECT owner_token, status, lease_until, expires_at FROM ${tables.feishuEvents} `
+        + 'WHERE event_key = ? FOR UPDATE',
+      [eventKey],
+    )
+    const current = rows[0]
+    if (!current) throw new Error('飞书事件幂等记录创建失败')
+    if (
+      Number(current.expires_at) > now &&
+      (current.status === 'done' || Number(current.lease_until) > now)
+    ) {
+      await connection.commit()
+      return null
+    }
+    await connection.query(
+      `UPDATE ${tables.feishuEvents} SET owner_token = ?, status = ?, lease_until = ?, expires_at = ? `
+        + 'WHERE event_key = ?',
+      [ownerToken, 'processing', leaseUntil, expiresAt, eventKey],
+    )
+    await connection.commit()
+    return ownerToken
+  } catch (error) {
+    await connection.rollback()
+    throw error
+  } finally {
+    connection.release()
+  }
+}
+
+export async function completeMySqlFeishuEvent(eventKey, ownerToken, expiresAt) {
+  await ensureOperationalTables()
+  await getPool().query(
+    `UPDATE ${tables.feishuEvents} SET status = ?, lease_until = 0, expires_at = ? `
+      + 'WHERE event_key = ? AND owner_token = ?',
+    ['done', expiresAt, eventKey, ownerToken],
+  )
+}
+
+export async function releaseMySqlFeishuEvent(eventKey, ownerToken) {
+  await ensureOperationalTables()
+  await getPool().query(
+    `DELETE FROM ${tables.feishuEvents} WHERE event_key = ? AND owner_token = ? AND status = ?`,
+    [eventKey, ownerToken, 'processing'],
+  )
+}
+
+export async function archiveMySqlAuditLogs(cutoff, defaultState, readLegacyFile) {
+  await ensureOperationalTables()
+  await prepare(defaultState, readLegacyFile)
+  const connection = await getPool().getConnection()
+  try {
+    await connection.beginTransaction()
+    const [metadata] = await connection.query(
+      `SELECT initialized FROM ${tables.metadata} WHERE id = 1 FOR UPDATE`,
+    )
+    if (!metadata.length) throw new Error('MySQL 数据库初始化记录不存在')
+    const [settings] = await connection.query(
+      `SELECT setting_json FROM ${tables.settings} WHERE setting_key = ? FOR UPDATE`,
+      ['auditLogs'],
+    )
+    if (!settings.length) {
+      await connection.commit()
+      return 0
+    }
+    const logs = parseJson(settings[0].setting_json, '审计日志')
+    if (!Array.isArray(logs)) throw new Error('MySQL 中的审计日志数据格式无效')
+    const remaining = []
+    const expired = []
+    for (const log of logs) {
+      const timestamp = Date.parse(log.eventAt)
+      if (Number.isFinite(timestamp) && timestamp < cutoff) expired.push(log)
+      else remaining.push(log)
+    }
+    for (const log of expired) {
+      await connection.query(
+        `INSERT IGNORE INTO ${tables.auditArchive} (audit_id, event_at, audit_json) VALUES (?, ?, ?)`,
+        [log.id, new Date(log.eventAt), JSON.stringify(log)],
+      )
+    }
+    if (expired.length) {
+      await connection.query(
+        `UPDATE ${tables.settings} SET setting_json = ? WHERE setting_key = ?`,
+        [JSON.stringify(remaining), 'auditLogs'],
+      )
+    }
+    await connection.commit()
+    return expired.length
+  } catch (error) {
+    await connection.rollback()
+    throw error
+  } finally {
+    connection.release()
+  }
+}
+
+export async function readMySqlAuditLogs(defaultState, readLegacyFile) {
+  const current = await readMySqlState(defaultState, readLegacyFile)
+  await ensureOperationalTables()
+  if (!Array.isArray(current.state.auditLogs)) throw new Error('MySQL 中的审计日志数据格式无效')
+  const [rows] = await getPool().query(
+    `SELECT audit_json FROM ${tables.auditArchive} ORDER BY event_at DESC, audit_id DESC`,
+  )
+  const archived = rows.map((row) => parseJson(row.audit_json, '归档审计日志'))
+  const combined = new Map()
+  for (const log of [...archived, ...current.state.auditLogs]) combined.set(log.id, log)
+  return [...combined.values()].sort((left, right) => Date.parse(right.eventAt) - Date.parse(left.eventAt))
 }

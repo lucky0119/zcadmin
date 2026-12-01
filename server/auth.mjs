@@ -1,8 +1,16 @@
-import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto'
+import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto'
 import { config } from './config.mjs'
 import { parseCookies } from './http-helpers.mjs'
+import {
+  createSessionRecord,
+  deleteSessionRecord,
+  getSessionRecord,
+  revokeSessionRecords,
+} from './state-store.mjs'
 
-const sessions = new Map()
+function sessionTokenHash(token) {
+  return createHash('sha256').update(token).digest('hex')
+}
 
 export function hashPassword(password) {
   const salt = randomBytes(16).toString('hex')
@@ -39,34 +47,32 @@ export function verifyAdminPassword(password, storedHash) {
  * 让某个账号的会话失效。keepToken 用于「保留当前这台设备」，
  * 改密码时把其他设备的登录一次性踢掉。
  */
-export function revokeSessions(username, keepToken = '') {
-  let revoked = 0
-  for (const [token, session] of sessions) {
-    if (session.username !== username) continue
-    if (keepToken && token === keepToken) continue
-    sessions.delete(token)
-    revoked += 1
-  }
-  return revoked
+export async function revokeSessions(username, keepToken = '') {
+  return revokeSessionRecords(username, keepToken ? sessionTokenHash(keepToken) : '')
 }
 
-export function createSession(username, role) {
+export async function createSession(username, role) {
   const token = randomBytes(32).toString('base64url')
-  sessions.set(token, { username, role, expiresAt: Date.now() + config.sessionTtlMs })
+  await createSessionRecord(sessionTokenHash(token), {
+    username,
+    role,
+    expiresAt: Date.now() + config.sessionTtlMs,
+  })
   return token
 }
 
-export function destroySession(token) {
-  if (token) sessions.delete(token)
+export async function destroySession(token) {
+  if (token) await deleteSessionRecord(sessionTokenHash(token))
 }
 
-export function getSession(request) {
+export async function getSession(request) {
   const token = parseCookies(request.headers.cookie)[config.sessionCookie]
-  const session = token && sessions.get(token)
-  if (!session || session.expiresAt <= Date.now()) {
-    if (token) sessions.delete(token)
-    return null
-  }
-  session.expiresAt = Date.now() + config.sessionTtlMs
+  if (!token) return null
+  const session = await getSessionRecord(
+    sessionTokenHash(token),
+    Date.now(),
+    Date.now() + config.sessionTtlMs,
+  )
+  if (!session) return null
   return { ...session, token }
 }

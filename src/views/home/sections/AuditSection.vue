@@ -49,7 +49,7 @@ function roleLabel(role: string) {
   <div class="content-heading">
     <div>
       <h1>操作审计</h1>
-      <p>记录资产、软件、虚拟资源、领用审批与系统设置的变更历史（最近 500 条）。</p>
+      <p>记录资产、软件、虚拟资源、领用审批与系统设置的变更历史；一年以上的记录已归档，可继续查询。</p>
     </div>
     <a-button :icon="h(ReloadOutlined)" @click="ws.loadAuditLogs">刷新</a-button>
   </div>
