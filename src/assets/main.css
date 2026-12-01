@@ -1321,91 +1321,11 @@ select {
   }
 }
 
-/* 资产管理方案文档页 */
-.plan-doc-card :deep(.ant-card-body) {
-  max-width: 920px;
+/* 资产管理方案思维导图页 */
+.plan-mindmap-card > .ant-card-body {
+  max-width: 1400px;
   margin: 0 auto;
-  padding: 28px 36px;
-}
-
-.plan-doc {
-  font-size: 14px;
-  line-height: 1.85;
-  color: #3a3d4d;
-}
-
-.plan-doc h1 {
-  margin: 0 0 18px;
-  font-size: 22px;
-  color: #1f2233;
-  padding-bottom: 12px;
-  border-bottom: 1px solid #e8eaf0;
-}
-
-.plan-doc h2 {
-  margin: 26px 0 12px;
-  font-size: 17px;
-  color: #1f2233;
-  padding-left: 10px;
-  border-left: 4px solid #1677ff;
-}
-
-.plan-doc h3 {
-  margin: 18px 0 8px;
-  font-size: 15px;
-  color: #35384a;
-}
-
-.plan-doc h4 {
-  margin: 14px 0 6px;
-  font-size: 14px;
-  color: #4a4d60;
-}
-
-.plan-doc ul,
-.plan-doc ol {
-  padding-left: 22px;
-  margin: 8px 0;
-}
-
-.plan-doc li {
-  margin: 4px 0;
-}
-
-.plan-doc strong {
-  color: #1f2233;
-}
-
-.plan-doc table {
-  width: 100%;
-  margin: 12px 0;
-  border-collapse: collapse;
-  font-size: 13px;
-}
-
-.plan-doc th,
-.plan-doc td {
-  border: 1px solid #e4e6ee;
-  padding: 8px 12px;
-  text-align: left;
-}
-
-.plan-doc th {
-  background: #f6f7fb;
-  color: #35384a;
-  font-weight: 600;
-}
-
-.plan-doc tr:nth-child(even) td {
-  background: #fafbfd;
-}
-
-.plan-doc code {
-  padding: 2px 6px;
-  border-radius: 4px;
-  background: #f0f2f8;
-  font-size: 12px;
-  color: #c7431f;
+  padding: 24px 28px;
 }
 
 /* 领用台账字段显示选择器 */
