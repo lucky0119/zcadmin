@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import MindMapTree from './MindMapTree.vue'
+import HorizontalMindMap from './HorizontalMindMap.vue'
 import { cnTree, enTree } from './mindMapData'
 
 const activeTab = ref<'cn' | 'en'>('cn')
 const trees = { cn: cnTree, en: enTree } as const
+const mapRef = ref<InstanceType<typeof HorizontalMindMap> | null>(null)
 </script>
 
 <template>
@@ -28,11 +29,21 @@ const trees = { cn: cnTree, en: enTree } as const
           英语简写版
         </button>
       </div>
+
       <p class="mindmap-hint">大类字母 → 中类字母 → 数字子类 → 设备码 → 设备标识 → 采购年月</p>
+
+      <div class="mindmap-actions">
+        <button type="button" class="mindmap-btn" title="放大" @click="mapRef?.zoomIn()">＋</button>
+        <button type="button" class="mindmap-btn" title="缩小" @click="mapRef?.zoomOut()">－</button>
+        <button type="button" class="mindmap-btn mindmap-btn-text" @click="mapRef?.actualSize()">100%</button>
+        <button type="button" class="mindmap-btn mindmap-btn-text" @click="mapRef?.fitView()">适应窗口</button>
+        <button type="button" class="mindmap-btn mindmap-btn-text" @click="mapRef?.expandAll()">全部展开</button>
+        <button type="button" class="mindmap-btn mindmap-btn-text" @click="mapRef?.collapseAll()">收起</button>
+      </div>
     </div>
 
     <div class="mindmap-canvas">
-      <MindMapTree :nodes="trees[activeTab]" />
+      <HorizontalMindMap ref="mapRef" :nodes="trees[activeTab]" />
     </div>
 
     <div class="mindmap-legend">
@@ -40,6 +51,7 @@ const trees = { cn: cnTree, en: enTree } as const
       <span><i class="legend-dot legend-blue" />硬件资产</span>
       <span><i class="legend-dot legend-teal" />软件资产</span>
       <span><i class="legend-dot legend-amber" />设备 / 标识段</span>
+      <span class="legend-tip">点击节点 ＋/− 展开收起 · 拖拽平移 · Ctrl+滚轮缩放</span>
     </div>
 
     <p class="mindmap-example">
@@ -60,7 +72,7 @@ const trees = { cn: cnTree, en: enTree } as const
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 10px;
-  margin-bottom: 18px;
+  margin-bottom: 14px;
 }
 
 .mindmap-tabs {
@@ -98,13 +110,39 @@ const trees = { cn: cnTree, en: enTree } as const
   color: #8b8ea0;
 }
 
-.mindmap-canvas {
-  overflow-x: auto;
-  padding: 6px 8px 20px;
+.mindmap-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
 }
 
-.mindmap-canvas > :deep(.mind-tree) {
-  min-width: 780px;
+.mindmap-btn {
+  min-width: 28px;
+  height: 28px;
+  padding: 0 7px;
+  border: 1px solid #e2e0ee;
+  border-radius: 6px;
+  background: #fff;
+  color: #5b5e70;
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+  transition: border-color 0.18s, color 0.18s, background 0.18s;
+}
+
+.mindmap-btn:hover {
+  border-color: #b9aeea;
+  color: #6858d6;
+  background: #f8f6ff;
+}
+
+.mindmap-btn-text {
+  padding: 0 9px;
+}
+
+.mindmap-canvas {
+  width: 100%;
 }
 
 .mindmap-legend {
@@ -112,6 +150,7 @@ const trees = { cn: cnTree, en: enTree } as const
   flex-wrap: wrap;
   gap: 18px;
   justify-content: center;
+  align-items: center;
   font-size: 12px;
   color: #6b6e80;
   padding-top: 14px;
@@ -122,6 +161,10 @@ const trees = { cn: cnTree, en: enTree } as const
   display: inline-flex;
   align-items: center;
   gap: 6px;
+}
+
+.legend-tip {
+  color: #9a9daf;
 }
 
 .legend-dot {

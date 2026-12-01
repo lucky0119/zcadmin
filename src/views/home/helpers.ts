@@ -83,7 +83,7 @@ export const sectionTitles: Record<SectionKey, string> = {
   reports: '数据报表',
   audit: '操作审计',
   labels: '标签打印',
-  plan: '资产管理方案',
+  plan: '编号规则',
   settings: '系统设置',
 }
 

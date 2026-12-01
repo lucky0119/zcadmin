@@ -55,7 +55,7 @@ onMounted(ws.loadData)
           <a-menu-item key="reports">数据报表</a-menu-item>
           <a-menu-item key="labels">标签打印</a-menu-item>
           <a-menu-item key="audit">操作审计</a-menu-item>
-          <a-menu-item key="plan">资产管理方案</a-menu-item>
+          <a-menu-item key="plan">编号规则</a-menu-item>
 
           <a-menu-item v-if="ws.isAdmin" key="settings">系统设置</a-menu-item>
         </template>
