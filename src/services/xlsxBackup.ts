@@ -215,6 +215,15 @@ function toIsoDate(value: unknown): string {
   return Number.isNaN(parsed.getTime()) ? text : parsed.toISOString()
 }
 
+function toDateOnly(value: unknown): string {
+  if (value instanceof Date) return value.toISOString().slice(0, 10)
+  const text = String(value ?? '').trim()
+  if (!text) return ''
+  if (/^\d{4}-\d{2}-\d{2}$/.test(text)) return text
+  const parsed = new Date(text)
+  return Number.isNaN(parsed.getTime()) ? text : parsed.toISOString().slice(0, 10)
+}
+
 function assetClassOf(category: string): 'hardware' | 'network' | 'server' {
   if (category.includes('网络')) return 'network'
   if (category.includes('服务器')) return 'server'
@@ -258,7 +267,7 @@ export function parseSnapshotFromXlsx(
       owner: cell(row, '使用人'),
       location: cell(row, '存放位置'),
       supplier: cell(row, '供应商') || undefined,
-      purchaseDate: cell(row, '采购日期') || new Date().toISOString().slice(0, 10),
+      purchaseDate: toDateOnly(row['采购日期']) || new Date().toISOString().slice(0, 10),
       price: cellNumber(row, '采购金额'),
       status: (ASSET_STATUSES.includes(status) ? status : '在用') as Asset['status'],
       condition:
@@ -268,8 +277,8 @@ export function parseSnapshotFromXlsx(
       lendable:
         cell(row, '可借用') === '不可借用' ? ('不可借用' as const) : ('可借用' as const),
       borrower: borrower || undefined,
-      loanDate: cell(row, '领用日期') || undefined,
-      dueDate: cell(row, '预计归还') || undefined,
+      loanDate: toDateOnly(row['领用日期']) || undefined,
+      dueDate: toDateOnly(row['预计归还']) || undefined,
       returned: !borrower,
       notes: cell(row, '备注') || undefined,
     }
@@ -283,7 +292,7 @@ export function parseSnapshotFromXlsx(
     borrower: cell(row, '借用人'),
     operator: cell(row, '操作人'),
     eventAt: toIsoDate(row['操作时间'] ?? new Date()),
-    dueDate: cell(row, '预计归还') || new Date().toISOString().slice(0, 10),
+    dueDate: toDateOnly(row['预计归还']) || new Date().toISOString().slice(0, 10),
   }))
 
   const softwareAssets = (sheets['应用软件'] ?? []).map((row, index) => {
@@ -302,7 +311,7 @@ export function parseSnapshotFromXlsx(
         : '永久授权') as SoftwareAsset['licenseType'],
       licenseTotal: cellNumber(row, '授权总数'),
       licenseUsed: cellNumber(row, '已使用授权'),
-      expiryDate: cell(row, '授权到期日'),
+      expiryDate: toDateOnly(row['授权到期日']),
       supplier: cell(row, '供应商') || '',
       price: cellNumber(row, '采购金额'),
       assignedUsers: cell(row, '分配使用人'),
@@ -323,7 +332,7 @@ export function parseSnapshotFromXlsx(
         ? category
         : '域名') as VirtualAsset['category'],
       account: cell(row, '账号'),
-      expiryDate: cell(row, '有效期截止'),
+      expiryDate: toDateOnly(row['有效期截止']),
       manager: cell(row, '管理员'),
       business: cell(row, '关联业务'),
       provider: cell(row, '资源提供方') || undefined,

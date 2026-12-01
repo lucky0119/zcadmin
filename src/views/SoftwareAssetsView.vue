@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
 import { message, Modal, type TableColumnsType } from 'ant-design-vue'
-import { PlusOutlined, ReloadOutlined, SettingOutlined } from '@ant-design/icons-vue'
-import { softwareAssetApi } from '../services/assetApi'
+import { ImportOutlined, PlusOutlined, SettingOutlined } from '@ant-design/icons-vue'
+import ImportPreviewModal, { type ImportPreviewRow } from '../components/ImportPreviewModal.vue'
+import { dataImportApi, softwareAssetApi } from '../services/assetApi'
 import type {
   LicenseType,
   SoftwareAsset,
@@ -11,6 +12,14 @@ import type {
 } from '../services/assetTypes'
 import { daysUntil } from '../services/assetDashboard'
 import { downloadCsv } from '../services/exportCsv'
+import {
+  hasSpreadsheetCell,
+  parseSpreadsheetRows,
+  readSpreadsheetRows,
+  spreadsheetCell,
+  spreadsheetNumber,
+  type SpreadsheetIssue,
+} from '../services/spreadsheetImport'
 
 const emit = defineEmits<{ changed: [] }>()
 
@@ -18,7 +27,7 @@ const rows = ref<SoftwareAsset[]>([])
 const loading = ref(false)
 const saving = ref(false)
 const keyword = ref('')
-const categoryFilter = ref<SoftwareCategory>('办公软件')
+const categoryFilter = ref<SoftwareCategory | 'all'>('all')
 const statusFilter = ref<SoftwareStatus | 'all'>('all')
 const modalOpen = ref(false)
 const editingId = ref<string | null>(null)
@@ -37,6 +46,15 @@ const visibleColumns = ref<string[]>([
   'notes',
 ])
 const columnPickerOpen = ref(false)
+const importing = ref(false)
+const importPreview = ref<{
+  fileName: string
+  records: SoftwareAsset[]
+  created: number
+  updated: number
+  previewRows: ImportPreviewRow[]
+  issues: SpreadsheetIssue[]
+} | null>(null)
 
 const categories: SoftwareCategory[] = ['办公软件', '设计软件', '工具软件']
 const licenseTypes: LicenseType[] = ['永久授权', '年度订阅', '破解版']
@@ -120,7 +138,7 @@ const filteredRows = computed(() => {
         row.assignedDepartments,
         row.notes ?? '',
       ].some((value) => value.toLocaleLowerCase().includes(query))
-    const matchesCategory = row.category === categoryFilter.value
+    const matchesCategory = categoryFilter.value === 'all' || row.category === categoryFilter.value
     const matchesStatus = statusFilter.value === 'all' || row.status === statusFilter.value
     return matchesText && matchesCategory && matchesStatus
   })
@@ -175,6 +193,7 @@ function exportSoftwareCsv() {
   downloadCsv(
     '软件资产台账',
     [
+      '软件资产编号',
       '软件名称',
       '分类',
       '版本',
@@ -189,6 +208,7 @@ function exportSoftwareCsv() {
       '使用部门',
     ],
     filteredRows.value.map((row) => [
+      row.id,
       row.name,
       row.category,
       row.version,
@@ -206,12 +226,192 @@ function exportSoftwareCsv() {
   void message.success(`已导出 ${filteredRows.value.length} 条软件资产记录`)
 }
 
+function importSoftware(file: File): false {
+  importing.value = true
+  void (async () => {
+    try {
+      const sourceRows = await readSpreadsheetRows(file)
+      const seenIds = new Set<string>()
+      const parsed = parseSpreadsheetRows(sourceRows, (row, rowNumber) => {
+        const value = (...labels: string[]) => {
+          const label = labels.find((key) => hasSpreadsheetCell(row, key))
+          if (label) return spreadsheetCell(row, ...labels)
+          return ''
+        }
+        const idFromFile = value('软件资产编号', '软件编号')
+        const existing = idFromFile
+          ? rows.value.find((item) => item.id === idFromFile)
+          : undefined
+        let id = idFromFile
+        if (!id) {
+          let suffix = String(Date.now() + rowNumber).slice(-8)
+          id = `SW-${new Date().getFullYear()}-${suffix}`
+          while (rows.value.some((item) => item.id === id) || seenIds.has(id)) {
+            suffix = String(Number(suffix) + 1).slice(-8)
+            id = `SW-${new Date().getFullYear()}-${suffix}`
+          }
+        }
+        if (seenIds.has(id)) throw new Error(`第 ${rowNumber} 行软件资产编号重复：${id}`)
+        seenIds.add(id)
+
+        const name = value('软件名称')
+        if (!name) throw new Error(`第 ${rowNumber} 行缺少软件名称`)
+        const categoryText = value('分类', '软件分类') || existing?.category || '办公软件'
+        const licenseTypeText = value('授权类型') || existing?.licenseType || '年度订阅'
+        const statusText = value('状态', '资产状态') || existing?.status || '正常'
+        if (!categories.includes(categoryText as SoftwareCategory))
+          throw new Error(`第 ${rowNumber} 行软件分类无效：${categoryText}`)
+        if (!licenseTypes.includes(licenseTypeText as LicenseType))
+          throw new Error(`第 ${rowNumber} 行授权类型无效：${licenseTypeText}`)
+        if (!statuses.includes(statusText as SoftwareStatus))
+          throw new Error(`第 ${rowNumber} 行资产状态无效：${statusText}`)
+
+        const fallback = (labels: string[], previous: string | undefined) =>
+          labels.some((label) => hasSpreadsheetCell(row, label))
+            ? value(...labels)
+            : (previous ?? '')
+        const licenseTotal = spreadsheetNumber(
+          row,
+          '授权总数',
+          existing?.licenseTotal ?? 1,
+          rowNumber,
+        )
+        const licenseUsed = spreadsheetNumber(
+          row,
+          '已用授权',
+          existing?.licenseUsed ?? 0,
+          rowNumber,
+        )
+        if (
+          !Number.isInteger(licenseTotal) ||
+          !Number.isInteger(licenseUsed) ||
+          licenseTotal < 0 ||
+          licenseUsed < 0 ||
+          licenseUsed > licenseTotal
+        )
+          throw new Error(`第 ${rowNumber} 行授权数量无效`)
+        const price = spreadsheetNumber(
+          row,
+          hasSpreadsheetCell(row, '单价(元)') ? '单价(元)' : '采购金额',
+          existing?.price ?? 0,
+          rowNumber,
+        )
+        if (price < 0) throw new Error(`第 ${rowNumber} 行采购金额不能为负数`)
+
+        const expiryDate = fallback(['到期日', '授权到期日'], existing?.expiryDate)
+        const status = deriveStatus(expiryDate, statusText as SoftwareStatus)
+        return {
+          ...existing,
+          id,
+          name,
+          category: categoryText as SoftwareCategory,
+          version: fallback(['版本', '版本号'], existing?.version),
+          licenseType: licenseTypeText as LicenseType,
+          licenseTotal,
+          licenseUsed,
+          expiryDate,
+          supplier: fallback(['供应商'], existing?.supplier),
+          supplierUrl: existing?.supplierUrl ?? '',
+          price,
+          assignedUsers: fallback(['使用人', '分配使用人'], existing?.assignedUsers),
+          assignedDepartments: fallback(
+            ['使用部门', '分配使用部门'],
+            existing?.assignedDepartments,
+          ),
+          status,
+          notes: fallback(['备注'], existing?.notes),
+          purchaseDate: existing?.purchaseDate,
+        } satisfies SoftwareAsset
+      })
+      const importedRows = parsed.records
+      const updates = importedRows.filter((item) =>
+        rows.value.some((row) => row.id === item.id),
+      ).length
+      const creates = importedRows.length - updates
+      importPreview.value = {
+        fileName: file.name,
+        records: importedRows,
+        created: creates,
+        updated: updates,
+        issues: parsed.issues,
+        previewRows: importedRows.slice(0, 5).map((item) => ({
+          key: item.id,
+          id: item.id,
+          name: item.name,
+          operation: rows.value.some((row) => row.id === item.id) ? '更新' : '新增',
+        })),
+      }
+      if (parsed.issues.length) {
+        void message.warning(`有 ${parsed.issues.length} 行未通过校验，可下载错误明细`)
+      } else if (importedRows.length === 0) {
+        void message.warning('文件中没有可导入的软件资产')
+      }
+    } catch (error) {
+      void message.error(error instanceof Error ? error.message : '解析软件资产文件失败')
+    } finally {
+      importing.value = false
+    }
+  })()
+  return false
+}
+
+async function confirmSoftwareImport() {
+  const preview = importPreview.value
+  if (!preview || preview.records.length === 0) return
+  importing.value = true
+  try {
+    const result = await dataImportApi.apply({ softwareAssets: preview.records })
+    const importedById = new Map(preview.records.map((item) => [item.id, item]))
+    const existingIds = new Set(rows.value.map((item) => item.id))
+    rows.value = [
+      ...preview.records.filter((item) => !existingIds.has(item.id)),
+      ...rows.value.map((item) => importedById.get(item.id) ?? item),
+    ]
+    emit('changed')
+    const counts = result.counts.softwareAssets ?? {
+      created: preview.created,
+      updated: preview.updated,
+    }
+    importPreview.value = null
+    void message.success(
+      `软件资产导入完成：新增 ${counts.created} 条，更新 ${counts.updated} 条`,
+    )
+  } catch (error) {
+    void message.error(
+      `软件资产导入失败，数据未写入：${
+        error instanceof Error ? error.message : '服务器拒绝了导入数据'
+      }`,
+    )
+  } finally {
+    importing.value = false
+  }
+}
+
+function downloadSoftwareImportIssues() {
+  const issues = importPreview.value?.issues ?? []
+  downloadCsv(
+    '软件资产导入错误',
+    ['行号', '错误原因'],
+    issues.map((issue) => [issue.row, issue.message]),
+  )
+}
+
+function cancelSoftwareImport() {
+  importPreview.value = null
+}
+
 function openCreate() {
   editingId.value = null
   Object.assign(draft, createEmptySoftware())
   // 新登记默认归入当前页签对应的分类
-  draft.category = categoryFilter.value
+  if (categoryFilter.value !== 'all') draft.category = categoryFilter.value
   modalOpen.value = true
+}
+
+function clearFilters() {
+  keyword.value = ''
+  categoryFilter.value = 'all'
+  statusFilter.value = 'all'
 }
 
 function openEdit(record: SoftwareAsset) {
@@ -329,9 +529,16 @@ function setNumberField(key: 'licenseTotal' | 'licenseUsed', value: number | str
       <p>按办公 / 设计 / 工具分类管理软件授权，跟踪授权占用与到期风险。</p>
     </div>
     <a-space>
-      <a-button :loading="loading" @click="loadRows"
-        ><template #icon><ReloadOutlined /></template>刷新</a-button
+      <a-upload
+        accept=".csv,.xls,.xlsx"
+        :show-upload-list="false"
+        :before-upload="importSoftware"
+        :disabled="importing || Boolean(importPreview)"
       >
+        <a-button :loading="importing">
+          <template #icon><ImportOutlined /></template>导入数据
+        </a-button>
+      </a-upload>
       <a-button @click="exportSoftwareCsv">导出台账</a-button>
       <a-button type="primary" @click="openCreate"
         ><template #icon><PlusOutlined /></template>登记软件</a-button
@@ -341,6 +548,10 @@ function setNumberField(key: 'licenseTotal' | 'licenseUsed', value: number | str
 
   <a-card :bordered="false" class="card-gap">
     <a-tabs v-model:active-key="categoryFilter" class="software-category-tabs">
+      <a-tab-pane
+        key="all"
+        :tab="`全部软件（${rows.length}）`"
+      />
       <a-tab-pane
         v-for="category in categories"
         :key="category"
@@ -371,6 +582,13 @@ function setNumberField(key: 'licenseTotal' | 'licenseUsed', value: number | str
         >
       </a-popover>
       <a-tag>{{ filteredRows.length }} 条记录</a-tag>
+      <a-button
+        v-if="keyword || categoryFilter !== 'all' || statusFilter !== 'all'"
+        type="link"
+        @click="clearFilters"
+      >
+        清除筛选
+      </a-button>
     </div>
 
     <a-table
@@ -583,4 +801,17 @@ function setNumberField(key: 'licenseTotal' | 'licenseUsed', value: number | str
       </a-row>
     </a-form>
   </a-modal>
+  <ImportPreviewModal
+    :open="Boolean(importPreview)"
+    title="确认导入软件资产"
+    :file-name="importPreview?.fileName ?? ''"
+    :created="importPreview?.created ?? 0"
+    :updated="importPreview?.updated ?? 0"
+    :preview-rows="importPreview?.previewRows ?? []"
+    :issues="importPreview?.issues ?? []"
+    :loading="importing"
+    @cancel="cancelSoftwareImport"
+    @confirm="confirmSoftwareImport"
+    @download-issues="downloadSoftwareImportIssues"
+  />
 </template>

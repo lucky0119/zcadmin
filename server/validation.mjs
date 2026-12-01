@@ -63,6 +63,37 @@ const ASSET_OPTIONAL_TEXT_FIELDS = [
   ['owner', '负责人', 50],
 ]
 
+const ASSET_EXTENDED_TEXT_FIELDS = [
+  ['deviceType', '设备类型', 100],
+  ['brand', '品牌', 100],
+  ['model', '型号', 150],
+  ['brandModel', '品牌型号', 200],
+  ['serialNumber', '序列号', 100],
+  ['deviceName', '设备名称', 150],
+  ['macAddress', 'MAC 地址', 100],
+  ['cpu', 'CPU', 200],
+  ['memory', '内存', 100],
+  ['storage', '存储', 150],
+  ['graphicsCard', '显卡', 150],
+  ['operatingSystem', '操作系统', 150],
+  ['department', '使用部门', 100],
+  ['manager', '管理员', 50],
+  ['notes', '备注', 2000],
+  ['borrower', '借用人', 50],
+  ['loanDate', '领用日期', 10],
+  ['dueDate', '预计归还日期', 10],
+  ['hostname', '主机名', 150],
+  ['managementIp', '管理 IP', 100],
+  ['networkRole', '网络角色', 100],
+  ['vlan', 'VLAN', 50],
+  ['ports', '端口数', 50],
+  ['bandwidth', '带宽', 50],
+  ['rackLocation', '机柜位置', 100],
+  ['supplier', '供应商', 150],
+  ['warrantyExpiry', '保修到期日', 10],
+  ['assetLocation', '资产安装位置', 150],
+]
+
 const ASSET_STATUSES = ['在用', '闲置', '维修中', '已报废', '报废', '在库', '已领用', '借出']
 
 export function isAsset(value) {
@@ -76,9 +107,19 @@ export function isAsset(value) {
     if (value[key] === undefined || value[key] === null) continue
     if (typeof value[key] !== 'string' || value[key].length > maxLength) return false
   }
+  for (const [key, , maxLength] of ASSET_EXTENDED_TEXT_FIELDS) {
+    if (value[key] === undefined || value[key] === null) continue
+    if (typeof value[key] !== 'string' || value[key].length > maxLength) return false
+  }
+  if (!isValidDateOnly(value.purchaseDate)) return false
+  for (const key of ['loanDate', 'dueDate', 'warrantyExpiry']) {
+    if (value[key] !== undefined && value[key] !== '' && !isValidDateOnly(value[key])) return false
+  }
+  if (value.loanDate && value.dueDate && value.dueDate < value.loanDate) return false
   return (
     typeof value.price === 'number' &&
     Number.isFinite(value.price) &&
+    value.price >= 0 &&
     ASSET_STATUSES.includes(value.status)
   )
 }
@@ -102,8 +143,28 @@ export function describeAssetProblem(value) {
     if (typeof field !== 'string') return `${label}格式无效`
     if (field.length > maxLength) return `${label}不能超过 ${maxLength} 个字符`
   }
-  if (typeof value.price !== 'number' || !Number.isFinite(value.price))
-    return '采购金额必须是有效数字'
+  for (const [key, label, maxLength] of ASSET_EXTENDED_TEXT_FIELDS) {
+    const field = value[key]
+    if (field === undefined || field === null) continue
+    if (typeof field !== 'string') return `${label}格式无效`
+    if (field.length > maxLength) return `${label}不能超过 ${maxLength} 个字符`
+  }
+  if (!isValidDateOnly(value.purchaseDate)) return '采购日期格式无效，请使用 YYYY-MM-DD'
+  for (const [key, label] of [
+    ['loanDate', '领用日期'],
+    ['dueDate', '预计归还日期'],
+    ['warrantyExpiry', '保修到期日'],
+  ]) {
+    const field = value[key]
+    if (field !== undefined && field !== '' && !isValidDateOnly(field)) {
+      return `${label}格式无效，请使用 YYYY-MM-DD`
+    }
+  }
+  if (value.loanDate && value.dueDate && value.dueDate < value.loanDate) {
+    return '预计归还日期不能早于领用日期'
+  }
+  if (typeof value.price !== 'number' || !Number.isFinite(value.price) || value.price < 0)
+    return '采购金额必须是大于或等于 0 的有效数字'
   if (!ASSET_STATUSES.includes(value.status)) return '资产状态取值无效'
   return ''
 }
@@ -161,16 +222,25 @@ export function isSoftwareAsset(value) {
     value.licenseUsed >= 0 &&
     value.licenseUsed <= value.licenseTotal &&
     typeof value.expiryDate === 'string' &&
+    (value.expiryDate === '' || isValidDateOnly(value.expiryDate)) &&
     typeof value.supplier === 'string' &&
+    value.supplier.length <= 150 &&
     typeof value.price === 'number' &&
     Number.isFinite(value.price) &&
     value.price >= 0 &&
     typeof value.assignedUsers === 'string' &&
+    value.assignedUsers.length <= 500 &&
     typeof value.assignedDepartments === 'string' &&
+    value.assignedDepartments.length <= 500 &&
+    value.version.length <= 100 &&
     ['正常', '即将到期', '过期停用'].includes(value.status) &&
-    (value.notes === undefined || typeof value.notes === 'string') &&
-    (value.supplierUrl === undefined || typeof value.supplierUrl === 'string') &&
-    (value.purchaseDate === undefined || typeof value.purchaseDate === 'string')
+    (value.notes === undefined ||
+      (typeof value.notes === 'string' && value.notes.length <= 2000)) &&
+    (value.supplierUrl === undefined ||
+      (typeof value.supplierUrl === 'string' && value.supplierUrl.length <= 500)) &&
+    (value.purchaseDate === undefined ||
+      (typeof value.purchaseDate === 'string' &&
+        (value.purchaseDate === '' || isValidDateOnly(value.purchaseDate))))
   )
 }
 
@@ -187,18 +257,24 @@ export function isVirtualAsset(value) {
       value.category,
     ) &&
     typeof value.account === 'string' &&
+    value.account.length <= 250 &&
     typeof value.expiryDate === 'string' &&
+    (value.expiryDate === '' || isValidDateOnly(value.expiryDate)) &&
     typeof value.manager === 'string' &&
+    value.manager.length <= 50 &&
     typeof value.business === 'string' &&
+    value.business.length <= 200 &&
     isRecord(value.reminder) &&
     typeof value.reminder.enabled === 'boolean' &&
     Number.isInteger(value.reminder.days) &&
     value.reminder.days >= 0 &&
     value.reminder.days <= 365 &&
     ['正常', '即将到期', '已停用'].includes(value.status) &&
-    (value.provider === undefined || typeof value.provider === 'string') &&
-    (value.notes === undefined || typeof value.notes === 'string') &&
-    (value.price === undefined || (typeof value.price === 'number' && Number.isFinite(value.price)))
+    (value.provider === undefined ||
+      (typeof value.provider === 'string' && value.provider.length <= 150)) &&
+    (value.notes === undefined || (typeof value.notes === 'string' && value.notes.length <= 2000)) &&
+    (value.price === undefined ||
+      (typeof value.price === 'number' && Number.isFinite(value.price) && value.price >= 0))
   )
 }
 
@@ -239,9 +315,12 @@ export function isKeyboardMouseRecord(value) {
     typeof value.keyboardRequested === 'boolean' &&
     typeof value.keyboardModel === 'string' &&
     value.keyboardModel.length <= 100 &&
+    (!value.keyboardRequested || Boolean(value.keyboardModel.trim())) &&
     ['台式', '笔记本'].includes(value.computerType) &&
-    (value.notes === undefined || typeof value.notes === 'string') &&
-    (value.registeredAt === undefined || typeof value.registeredAt === 'string')
+    (value.notes === undefined || (typeof value.notes === 'string' && value.notes.length <= 2000)) &&
+    (value.registeredAt === undefined ||
+      (typeof value.registeredAt === 'string' &&
+        (value.registeredAt === '' || !Number.isNaN(Date.parse(value.registeredAt)))))
   )
 }
 

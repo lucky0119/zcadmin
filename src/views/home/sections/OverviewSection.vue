@@ -133,6 +133,7 @@ const donutSegments = computed(() => {
           办公 {{ ws.classCount('hardware') }} · 网络 {{ ws.classCount('network') }} · 服务器
           {{ ws.classCount('server') }}
         </div>
+        <a-button type="link" size="small" @click="ws.setSection('assets')">查看硬件台账</a-button>
       </a-card>
     </a-col>
     <a-col :xs="12" :xl="6">
@@ -142,6 +143,7 @@ const donutSegments = computed(() => {
           软件许可 {{ formatCurrency(ws.dashboardMetrics.software.value) }} · 虚拟年费
           {{ formatCurrency(ws.dashboardMetrics.virtual.yearlyCost) }}
         </div>
+        <a-button type="link" size="small" @click="ws.setSection('assets')">查看硬件台账</a-button>
       </a-card>
     </a-col>
     <a-col :xs="12" :xl="6">
@@ -155,6 +157,7 @@ const donutSegments = computed(() => {
           已用 {{ ws.dashboardMetrics.software.usedLicense }} /
           {{ ws.dashboardMetrics.software.totalLicense }} 个授权
         </div>
+        <a-button type="link" size="small" @click="ws.setSection('software')">管理软件授权</a-button>
       </a-card>
     </a-col>
     <a-col :xs="12" :xl="6">
@@ -170,6 +173,7 @@ const donutSegments = computed(() => {
           软件 {{ ws.dashboardMetrics.software.expiringCount }} · 虚拟资源
           {{ ws.dashboardMetrics.virtual.expiringCount }}
         </div>
+        <a-button type="link" size="small" @click="ws.setSection('virtual')">查看到期资源</a-button>
       </a-card>
     </a-col>
   </a-row>

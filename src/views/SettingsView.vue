@@ -19,7 +19,7 @@ import {
 } from '@ant-design/icons-vue'
 import { useRouter } from 'vue-router'
 import { authApi } from '../services/authApi'
-import { assetStorageApi } from '../services/assetApi'
+import { assetStorageApi, type AssetSnapshot } from '../services/assetApi'
 import { apiRequest } from '../services/apiClient'
 import NotificationSettings from './NotificationSettings.vue'
 import FeishuSettings from './FeishuSettings.vue'
@@ -89,7 +89,19 @@ const roleLabel = computed(() => {
 const accountInitial = computed(() => (props.username ?? 'admin').slice(0, 1).toUpperCase())
 const preferenceError = ref('')
 const backupBusy = ref(false)
+const pendingRestore = ref<{ fileName: string; snapshot: AssetSnapshot } | null>(null)
 const siteDraft = reactive({ ...sitePreferences })
+const pendingRestoreCounts = computed(() => {
+  const snapshot = pendingRestore.value?.snapshot
+  if (!snapshot) return []
+  return [
+    { label: '硬件资产', count: snapshot.assets.length },
+    { label: '软件资产', count: snapshot.softwareAssets.length },
+    { label: '虚拟资产', count: snapshot.virtualAssets.length },
+    { label: '键鼠登记', count: snapshot.keyboardMouseRecords?.length ?? 0 },
+    { label: '借还日志', count: snapshot.loanLogs.length },
+  ]
+})
 const density = computed({
   get: () => displayPreferences.density,
   set: (value: DisplayDensity) => updatePreferences({ density: value }),
@@ -218,15 +230,7 @@ async function exportData() {
   backupBusy.value = true
   try {
     const snapshot = await assetStorageApi.exportSnapshot()
-    const blob = new Blob([JSON.stringify(snapshot, null, 2)], { type: 'application/json' })
-    const url = URL.createObjectURL(blob)
-    const link = document.createElement('a')
-    link.href = url
-    link.download = `毅弘资产云备份-${new Date().toISOString().slice(0, 10)}.json`
-    document.body.append(link)
-    link.click()
-    link.remove()
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+    downloadSnapshot(snapshot, `毅弘资产云备份-${new Date().toISOString().slice(0, 10)}.json`)
     void message.success(
       `已导出 ${snapshot.assets.length} 条资产、${snapshot.loanLogs.length} 条日志与 ${
         snapshot.keyboardMouseRecords?.length ?? 0
@@ -237,6 +241,18 @@ async function exportData() {
   } finally {
     backupBusy.value = false
   }
+}
+
+function downloadSnapshot(snapshot: AssetSnapshot, filename: string) {
+  const blob = new Blob([JSON.stringify(snapshot, null, 2)], { type: 'application/json' })
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = filename
+  document.body.append(link)
+  link.click()
+  link.remove()
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
 async function exportDataXlsx() {
@@ -260,19 +276,20 @@ async function importDataXlsx(file: File) {
   backupBusy.value = true
   try {
     const snapshot = parseSnapshotFromXlsx(await file.arrayBuffer())
-    if (!snapshot.assets.length && !snapshot.loanLogs.length) {
-      void message.warning('xlsx 中未解析到资产或日志数据，请使用系统导出的备份文件')
+    if (
+      !snapshot.assets.length &&
+      !snapshot.loanLogs.length &&
+      !snapshot.softwareAssets.length &&
+      !snapshot.virtualAssets.length &&
+      !snapshot.keyboardMouseRecords.length
+    ) {
+      void message.warning('xlsx 中未解析到可恢复的数据，请使用系统导出的备份文件')
       return false
     }
-    const imported = await assetStorageApi.importSnapshot(snapshot)
-    emit('reload')
-    void message.success(
-      `已导入 xlsx：${imported.assets.length} 条资产、${imported.loanLogs.length} 条日志${
-        imported.keyboardMouseRecords?.length
-          ? `、${imported.keyboardMouseRecords.length} 条键鼠登记`
-          : ''
-      }`,
-    )
+    pendingRestore.value = {
+      fileName: file.name,
+      snapshot: assetStorageApi.validateSnapshot(snapshot),
+    }
   } catch (error) {
     void message.error(error instanceof Error ? error.message : '导入 xlsx 失败')
   } finally {
@@ -285,17 +302,43 @@ async function importData(file: File) {
   backupBusy.value = true
   try {
     const snapshot: unknown = JSON.parse(await file.text())
-    const imported = await assetStorageApi.importSnapshot(snapshot)
-    emit('reload')
-    void message.success(
-      `已导入 ${imported.assets.length} 条资产与 ${imported.loanLogs.length} 条操作日志`,
-    )
+    pendingRestore.value = {
+      fileName: file.name,
+      snapshot: assetStorageApi.validateSnapshot(snapshot),
+    }
   } catch (error) {
     void message.error(error instanceof Error ? error.message : '导入备份失败')
   } finally {
     backupBusy.value = false
   }
   return false
+}
+
+async function confirmRestore() {
+  const pending = pendingRestore.value
+  if (!pending) return
+  backupBusy.value = true
+  try {
+    const recoveryPoint = await assetStorageApi.exportSnapshot()
+    downloadSnapshot(
+      recoveryPoint,
+      `毅弘恢复前备份-${new Date().toISOString().replace(/[:.]/g, '-')}.json`,
+    )
+    const imported = await assetStorageApi.importSnapshot(pending.snapshot)
+    pendingRestore.value = null
+    emit('reload')
+    void message.success(
+      `已从 ${pending.fileName} 恢复：资产 ${imported.assets.length}、软件 ${
+        imported.softwareAssets.length
+      }、虚拟资产 ${imported.virtualAssets.length}、键鼠 ${
+        imported.keyboardMouseRecords?.length ?? 0
+      }、日志 ${imported.loanLogs.length}`,
+    )
+  } catch (error) {
+    void message.error(error instanceof Error ? error.message : '恢复备份失败')
+  } finally {
+    backupBusy.value = false
+  }
 }
 
 function confirmReset() {
@@ -549,7 +592,7 @@ async function logout() {
                 accept=".json,application/json"
                 :show-upload-list="false"
                 :before-upload="importData"
-                :disabled="backupBusy"
+                :disabled="backupBusy || Boolean(pendingRestore)"
               >
                 <a-tooltip title="导入 JSON 备份（完整替换当前数据）">
                   <a-button :loading="backupBusy">
@@ -562,7 +605,7 @@ async function logout() {
                 accept=".xlsx,.xls"
                 :show-upload-list="false"
                 :before-upload="importDataXlsx"
-                :disabled="backupBusy"
+                :disabled="backupBusy || Boolean(pendingRestore)"
               >
                 <a-tooltip title="导入 xlsx 备份（完整替换当前数据）">
                   <a-button :loading="backupBusy">
@@ -608,6 +651,38 @@ async function logout() {
         </section>
       </div>
     </div>
+
+    <a-modal
+      :open="pendingRestore !== null"
+      title="确认恢复备份"
+      ok-text="备份当前数据并恢复"
+      cancel-text="取消"
+      :confirm-loading="backupBusy"
+      :closable="!backupBusy"
+      :mask-closable="!backupBusy"
+      :cancel-button-props="{ disabled: backupBusy }"
+      @ok="confirmRestore"
+      @cancel="pendingRestore = null"
+    >
+      <template v-if="pendingRestore">
+        <p>文件：{{ pendingRestore.fileName }}</p>
+        <a-descriptions bordered size="small" :column="1">
+          <a-descriptions-item
+            v-for="item in pendingRestoreCounts"
+            :key="item.label"
+            :label="item.label"
+          >
+            {{ item.count }} 条
+          </a-descriptions-item>
+        </a-descriptions>
+        <a-alert
+          class="settings-safety-note"
+          type="warning"
+          show-icon
+          message="恢复会完整替换服务器中的上述数据。确认前将自动下载当前数据恢复点；请勿关闭或刷新页面。"
+        />
+      </template>
+    </a-modal>
   </div>
 </template>
 

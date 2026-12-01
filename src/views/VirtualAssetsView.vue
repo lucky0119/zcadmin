@@ -1,19 +1,44 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
 import { message, Modal, type TableColumnsType } from 'ant-design-vue'
-import { BellOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/icons-vue'
-import { virtualAssetApi } from '../services/assetApi'
+import { BellOutlined, ImportOutlined, PlusOutlined } from '@ant-design/icons-vue'
+import ImportPreviewModal, { type ImportPreviewRow } from '../components/ImportPreviewModal.vue'
+import { dataImportApi, virtualAssetApi } from '../services/assetApi'
 import type { VirtualAsset, VirtualCategory, VirtualStatus } from '../services/assetTypes'
 import { daysUntil } from '../services/assetDashboard'
 import { downloadCsv } from '../services/exportCsv'
+import {
+  hasSpreadsheetCell,
+  parseSpreadsheetRows,
+  readSpreadsheetRows,
+  spreadsheetBoolean,
+  spreadsheetCell,
+  spreadsheetNumber,
+  type SpreadsheetIssue,
+} from '../services/spreadsheetImport'
 
 const emit = defineEmits<{ changed: [] }>()
 
 function exportVirtualCsv() {
   downloadCsv(
     '虚拟资产台账',
-    ['资源名称', '分类', '账号/主体', '服务商', '到期日', '年费(元)', '负责人', '关联业务', '状态'],
-    rows.value.map((row) => [
+    [
+      '资源编号',
+      '资源名称',
+      '分类',
+      '账号/主体',
+      '服务商',
+      '到期日',
+      '年费(元)',
+      '负责人',
+      '关联业务',
+      '状态',
+      '到期提醒',
+      '提前提醒天数',
+      '备注',
+    ],
+    filteredRows.value.map((row) => [
+      row.id,
       row.name,
       row.category,
       row.account,
@@ -23,9 +48,179 @@ function exportVirtualCsv() {
       row.manager,
       row.business,
       row.status,
+      row.reminder?.enabled ? '是' : '否',
+      row.reminder?.days ?? 30,
+      row.notes ?? '',
     ]),
   )
-  void message.success(`已导出 ${rows.value.length} 条虚拟资产记录`)
+  void message.success(`已导出 ${filteredRows.value.length} 条虚拟资产记录`)
+}
+
+function importVirtual(file: File): false {
+  importing.value = true
+  void (async () => {
+    try {
+      const sourceRows = await readSpreadsheetRows(file)
+      const seenIds = new Set<string>()
+      const parsed = parseSpreadsheetRows(sourceRows, (row, rowNumber) => {
+        const value = (...labels: string[]) => spreadsheetCell(row, ...labels)
+        const idFromFile = value('资源编号')
+        const existing = idFromFile
+          ? rows.value.find((item) => item.id === idFromFile)
+          : undefined
+        let id = idFromFile
+        if (!id) {
+          let suffix = String(Date.now() + rowNumber).slice(-8)
+          id = `VA-${new Date().getFullYear()}-${suffix}`
+          while (rows.value.some((item) => item.id === id) || seenIds.has(id)) {
+            suffix = String(Number(suffix) + 1).slice(-8)
+            id = `VA-${new Date().getFullYear()}-${suffix}`
+          }
+        }
+        if (seenIds.has(id)) throw new Error(`第 ${rowNumber} 行资源编号重复：${id}`)
+        seenIds.add(id)
+
+        const name = value('资源名称')
+        if (!name) throw new Error(`第 ${rowNumber} 行缺少资源名称`)
+        const categoryText = value('分类', '资源分类') || existing?.category || '域名'
+        const statusText = value('状态', '资产状态') || existing?.status || '正常'
+        if (!categories.includes(categoryText as VirtualCategory))
+          throw new Error(`第 ${rowNumber} 行资源分类无效：${categoryText}`)
+        if (!statuses.includes(statusText as VirtualStatus))
+          throw new Error(`第 ${rowNumber} 行资产状态无效：${statusText}`)
+        const fallback = (labels: string[], previous: string | undefined) =>
+          labels.some((label) => hasSpreadsheetCell(row, label))
+            ? value(...labels)
+            : (previous ?? '')
+        const price = spreadsheetNumber(
+          row,
+          hasSpreadsheetCell(row, '年费(元)') ? '年费(元)' : '年费',
+          existing?.price ?? 0,
+          rowNumber,
+        )
+        const reminderDays = spreadsheetNumber(
+          row,
+          '提前提醒天数',
+          existing?.reminder.days ?? 30,
+          rowNumber,
+        )
+        if (
+          price < 0 ||
+          !Number.isInteger(reminderDays) ||
+          reminderDays < 0 ||
+          reminderDays > 365
+        )
+          throw new Error(`第 ${rowNumber} 行费用或提醒天数无效`)
+        const reminderLabel = hasSpreadsheetCell(row, '到期提醒')
+          ? '到期提醒'
+          : hasSpreadsheetCell(row, '提醒')
+            ? '提醒'
+            : ''
+        const reminderEnabled = reminderLabel
+          ? spreadsheetBoolean(row, reminderLabel)
+          : (existing?.reminder.enabled ?? true)
+        const expiryDate = fallback(['到期日', '有效期截止'], existing?.expiryDate)
+        const daysUntilExpiry = expiryDate ? daysUntil(expiryDate) : null
+        const status: VirtualStatus =
+          statusText === '已停用'
+            ? '已停用'
+            : daysUntilExpiry !== null && reminderEnabled && daysUntilExpiry <= reminderDays
+              ? '即将到期'
+              : '正常'
+        return {
+          ...existing,
+          id,
+          name,
+          category: categoryText as VirtualCategory,
+          account: fallback(['账号/主体', '账号', '账号 / 主体'], existing?.account),
+          expiryDate,
+          manager: fallback(['负责人', '管理员'], existing?.manager),
+          business: fallback(['关联业务'], existing?.business),
+          reminder: {
+            enabled: reminderEnabled,
+            days: reminderDays,
+          },
+          status,
+          provider: fallback(['服务商', '资源提供方'], existing?.provider),
+          price,
+          notes: fallback(['备注'], existing?.notes),
+        } satisfies VirtualAsset
+      })
+      const importedRows = parsed.records
+      const updates = importedRows.filter((item) =>
+        rows.value.some((row) => row.id === item.id),
+      ).length
+      const creates = importedRows.length - updates
+      importPreview.value = {
+        fileName: file.name,
+        records: importedRows,
+        created: creates,
+        updated: updates,
+        issues: parsed.issues,
+        previewRows: importedRows.slice(0, 5).map((item) => ({
+          key: item.id,
+          id: item.id,
+          name: item.name,
+          operation: rows.value.some((row) => row.id === item.id) ? '更新' : '新增',
+        })),
+      }
+      if (parsed.issues.length) {
+        void message.warning(`有 ${parsed.issues.length} 行未通过校验，可下载错误明细`)
+      } else if (importedRows.length === 0) {
+        void message.warning('文件中没有可导入的虚拟资产')
+      }
+    } catch (error) {
+      void message.error(error instanceof Error ? error.message : '解析虚拟资产文件失败')
+    } finally {
+      importing.value = false
+    }
+  })()
+  return false
+}
+
+async function confirmVirtualImport() {
+  const preview = importPreview.value
+  if (!preview || preview.records.length === 0) return
+  importing.value = true
+  try {
+    const result = await dataImportApi.apply({ virtualAssets: preview.records })
+    const importedById = new Map(preview.records.map((item) => [item.id, item]))
+    const existingIds = new Set(rows.value.map((item) => item.id))
+    rows.value = [
+      ...preview.records.filter((item) => !existingIds.has(item.id)),
+      ...rows.value.map((item) => importedById.get(item.id) ?? item),
+    ]
+    emit('changed')
+    const counts = result.counts.virtualAssets ?? {
+      created: preview.created,
+      updated: preview.updated,
+    }
+    importPreview.value = null
+    void message.success(
+      `虚拟资产导入完成：新增 ${counts.created} 条，更新 ${counts.updated} 条`,
+    )
+  } catch (error) {
+    void message.error(
+      `虚拟资产导入失败，数据未写入：${
+        error instanceof Error ? error.message : '服务器拒绝了导入数据'
+      }`,
+    )
+  } finally {
+    importing.value = false
+  }
+}
+
+function downloadVirtualImportIssues() {
+  const issues = importPreview.value?.issues ?? []
+  downloadCsv(
+    '虚拟资产导入错误',
+    ['行号', '错误原因'],
+    issues.map((issue) => [issue.row, issue.message]),
+  )
+}
+
+function cancelVirtualImport() {
+  importPreview.value = null
 }
 
 const rows = ref<VirtualAsset[]>([])
@@ -37,6 +232,15 @@ const statusFilter = ref<VirtualStatus | 'all'>('all')
 const onlyReminder = ref(false)
 const modalOpen = ref(false)
 const editingId = ref<string | null>(null)
+const importing = ref(false)
+const importPreview = ref<{
+  fileName: string
+  records: VirtualAsset[]
+  created: number
+  updated: number
+  previewRows: ImportPreviewRow[]
+  issues: SpreadsheetIssue[]
+} | null>(null)
 
 const categories: VirtualCategory[] = [
   '域名',
@@ -101,6 +305,13 @@ const filteredRows = computed(() => {
     const matchesReminder = !onlyReminder.value || isReminderDue(row)
     return matchesText && matchesCategory && matchesStatus && matchesReminder
   })
+
+  function clearFilters() {
+    keyword.value = ''
+    categoryFilter.value = 'all'
+    statusFilter.value = 'all'
+    onlyReminder.value = false
+  }
 })
 
 function isReminderDue(row: VirtualAsset) {
@@ -229,9 +440,16 @@ onMounted(loadRows)
       <p>域名、企业邮箱、云资源、系统账号与证书统一纳管，到期前自动提醒。</p>
     </div>
     <a-space>
-      <a-button :loading="loading" @click="loadRows"
-        ><template #icon><ReloadOutlined /></template>刷新</a-button
+      <a-upload
+        accept=".csv,.xls,.xlsx"
+        :show-upload-list="false"
+        :before-upload="importVirtual"
+        :disabled="importing || Boolean(importPreview)"
       >
+        <a-button :loading="importing">
+          <template #icon><ImportOutlined /></template>导入数据
+        </a-button>
+      </a-upload>
       <a-button @click="exportVirtualCsv">导出台账</a-button>
       <a-button type="primary" @click="openCreate"
         ><template #icon><PlusOutlined /></template>登记资源</a-button
@@ -263,6 +481,18 @@ onMounted(loadRows)
         仅看到期提醒
       </a-button>
       <a-tag>{{ filteredRows.length }} 条记录</a-tag>
+      <a-button
+        v-if="
+          keyword ||
+          categoryFilter !== 'all' ||
+          statusFilter !== 'all' ||
+          onlyReminder
+        "
+        type="link"
+        @click="clearFilters"
+      >
+        清除筛选
+      </a-button>
     </div>
 
     <a-table
@@ -404,4 +634,17 @@ onMounted(loadRows)
       </a-row>
     </a-form>
   </a-modal>
+  <ImportPreviewModal
+    :open="Boolean(importPreview)"
+    title="确认导入虚拟资产"
+    :file-name="importPreview?.fileName ?? ''"
+    :created="importPreview?.created ?? 0"
+    :updated="importPreview?.updated ?? 0"
+    :preview-rows="importPreview?.previewRows ?? []"
+    :issues="importPreview?.issues ?? []"
+    :loading="importing"
+    @cancel="cancelVirtualImport"
+    @confirm="confirmVirtualImport"
+    @download-issues="downloadVirtualImportIssues"
+  />
 </template>

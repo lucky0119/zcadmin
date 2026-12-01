@@ -766,6 +766,91 @@ async function handleKeyboardMouseDelete(id, response, session) {
   sendJson(response, 200, records)
 }
 
+function mergeImportedRecords(current, incoming) {
+  const next = [...current]
+  const created = []
+  let updated = 0
+  for (const record of incoming) {
+    const index = next.findIndex((item) => item.id === record.id)
+    if (index < 0) created.push(record)
+    else {
+      next[index] = record
+      updated += 1
+    }
+  }
+  return { records: [...created, ...next], created: created.length, updated }
+}
+
+async function handleDataImport(request, response, session) {
+  const body = await readJson(request)
+  const allowedFields = new Set([
+    'assets',
+    'softwareAssets',
+    'virtualAssets',
+    'keyboardMouseRecords',
+  ])
+  if (
+    !isRecord(body) ||
+    Object.keys(body).length === 0 ||
+    Object.keys(body).some((key) => !allowedFields.has(key))
+  ) {
+    sendJson(response, 400, { error: '导入数据格式无效' })
+    return
+  }
+  const validators = [
+    ['assets', validAssets, '硬件资产'],
+    ['softwareAssets', validSoftwareAssets, '软件资产'],
+    ['virtualAssets', validVirtualAssets, '虚拟资产'],
+    ['keyboardMouseRecords', validKeyboardMouseRecords, '键鼠登记'],
+  ]
+  for (const [field, validate, label] of validators) {
+    if (body[field] === undefined) continue
+    if (!Array.isArray(body[field])) {
+      sendJson(response, 400, { error: `${label}列表格式无效` })
+      return
+    }
+    if (body[field].length > 1000) {
+      sendJson(response, 413, { error: `${label}单次最多导入 1000 条` })
+      return
+    }
+    if (!validate(body[field])) {
+      sendJson(response, 400, { error: `${label}数据无效或编号重复，请检查字段、日期和数量` })
+      return
+    }
+  }
+  if (!validators.some(([field]) => Array.isArray(body[field]) && body[field].length > 0)) {
+    sendJson(response, 400, { error: '没有可导入的数据行' })
+    return
+  }
+
+  const result = await mutateState((draft) => {
+    const counts = {}
+    for (const [field, label] of [
+      ['assets', '硬件资产'],
+      ['softwareAssets', '软件资产'],
+      ['virtualAssets', '虚拟资产'],
+      ['keyboardMouseRecords', '键鼠登记'],
+    ]) {
+      const incoming = body[field]
+      if (!incoming?.length) continue
+      const collection = Array.isArray(draft[field]) ? draft[field] : []
+      const merged = mergeImportedRecords(collection, incoming)
+      draft[field] = merged.records
+      counts[field] = { created: merged.created, updated: merged.updated }
+      appendAudit(
+        draft,
+        session,
+        `批量导入${label}`,
+        label,
+        `${incoming.length} 条记录`,
+        `新增 ${merged.created} 条，更新 ${merged.updated} 条`,
+      )
+    }
+    return { counts }
+  })
+  sendJson(response, 200, result)
+}
+
 async function handleSnapshot(request, response, session) {
   const body = await readJson(request)
   if (!isRecord(body) || !validAssets(body.assets) || !validLogs(body.loanLogs)) {
@@ -1302,6 +1387,8 @@ async function handleApiRequest(request, response) {
     const keyboardMouseDelete = pathname.match(/^\/api\/keyboard-mouse\/([^/]+)$/)
     if (keyboardMouseDelete && method === 'DELETE')
       return await handleKeyboardMouseDelete(decodeURIComponent(keyboardMouseDelete[1]), response, session)
+    if (pathname === '/api/data-import' && method === 'POST')
+      return await handleDataImport(request, response, session)
     if (pathname === '/api/snapshot' && method === 'PUT') {
       if (!isAdmin) {
         sendJson(response, 403, { error: '仅系统管理员可导入备份' })

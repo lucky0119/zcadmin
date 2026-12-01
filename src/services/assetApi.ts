@@ -232,6 +232,31 @@ export const keyboardMouseApi = {
   },
 }
 
+export interface ImportCollectionCount {
+  created: number
+  updated: number
+}
+
+export interface DataImportPayload {
+  assets?: Asset[]
+  softwareAssets?: SoftwareAsset[]
+  virtualAssets?: VirtualAsset[]
+  keyboardMouseRecords?: KeyboardMouseRecord[]
+}
+
+export interface DataImportResult {
+  counts: Partial<
+    Record<'assets' | 'softwareAssets' | 'virtualAssets' | 'keyboardMouseRecords', ImportCollectionCount>
+  >
+}
+
+export const dataImportApi = {
+  async apply(payload: DataImportPayload): Promise<DataImportResult> {
+    await initializeServerData()
+    return apiRequest<DataImportResult>('/api/data-import', jsonRequest('POST', payload))
+  },
+}
+
 export interface AssetSnapshot {
   version: 2
   exportedAt: string
@@ -246,44 +271,54 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-const optionalAssetStrings = [
-  'deviceType',
-  'brand',
-  'model',
-  'brandModel',
-  'serialNumber',
-  'deviceName',
-  'macAddress',
-  'cpu',
-  'memory',
-  'storage',
-  'graphicsCard',
-  'operatingSystem',
-  'department',
-  'warrantyExpiry',
-  'manager',
-  'notes',
-  'borrower',
-  'loanDate',
-  'dueDate',
-  'hostname',
-  'managementIp',
-  'networkRole',
-  'vlan',
-  'ports',
-  'bandwidth',
-  'rackLocation',
-  'supplier',
-  'assetLocation',
-]
+const optionalAssetStringLimits: Record<string, number> = {
+  location: 100,
+  owner: 50,
+  deviceType: 100,
+  brand: 100,
+  model: 150,
+  brandModel: 200,
+  serialNumber: 100,
+  deviceName: 150,
+  macAddress: 100,
+  cpu: 200,
+  memory: 100,
+  storage: 150,
+  graphicsCard: 150,
+  operatingSystem: 150,
+  department: 100,
+  warrantyExpiry: 10,
+  manager: 50,
+  notes: 2000,
+  borrower: 50,
+  loanDate: 10,
+  dueDate: 10,
+  hostname: 150,
+  managementIp: 100,
+  networkRole: 100,
+  vlan: 50,
+  ports: 50,
+  bandwidth: 50,
+  rackLocation: 100,
+  supplier: 150,
+  assetLocation: 150,
+}
 
 function isAsset(value: unknown): value is Asset {
   if (!isRecord(value)) return false
   const strings = ['id', 'name', 'category', 'location', 'owner', 'purchaseDate']
   return (
     strings.every((key) => typeof value[key] === 'string') &&
+    String(value.id).trim().length > 0 &&
+    String(value.id).length <= 100 &&
+    String(value.name).trim().length > 0 &&
+    String(value.name).length <= 200 &&
+    String(value.category).trim().length > 0 &&
+    String(value.category).length <= 50 &&
+    isDateOnly(String(value.purchaseDate)) &&
     typeof value.price === 'number' &&
     Number.isFinite(value.price) &&
+    value.price >= 0 &&
     ['在用', '闲置', '维修中', '已报废', '报废', '在库', '已领用', '借出'].includes(
       String(value.status),
     ) &&
@@ -292,7 +327,24 @@ function isAsset(value: unknown): value is Asset {
     (value.condition === undefined ||
       ['良好', '维修中', '已报废'].includes(String(value.condition))) &&
     (value.returned === undefined || typeof value.returned === 'boolean') &&
-    optionalAssetStrings.every((key) => value[key] === undefined || typeof value[key] === 'string')
+    Object.entries(optionalAssetStringLimits).every(
+      ([key, maxLength]) =>
+        value[key] === undefined ||
+        (typeof value[key] === 'string' && value[key].length <= maxLength),
+    ) &&
+    ['loanDate', 'dueDate', 'warrantyExpiry'].every(
+      (key) =>
+        value[key] === undefined ||
+        value[key] === '' ||
+        isDateOnly(String(value[key])),
+    ) &&
+    !(
+      typeof value.loanDate === 'string' &&
+      typeof value.dueDate === 'string' &&
+      value.loanDate &&
+      value.dueDate &&
+      value.dueDate < value.loanDate
+    )
   )
 }
 
@@ -303,8 +355,16 @@ function isAssetLoanLog(value: unknown): value is AssetLoanLog {
       (key) => typeof value[key] === 'string',
     ) &&
     (value.action === '领用' || value.action === '归还') &&
-    !Number.isNaN(Date.parse(String(value.eventAt)))
+    !Number.isNaN(Date.parse(String(value.eventAt))) &&
+    typeof value.dueDate === 'string' &&
+    (value.dueDate === '' || isDateOnly(value.dueDate))
   )
+}
+
+function isDateOnly(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false
+  const date = new Date(`${value}T00:00:00.000Z`)
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value
 }
 
 export function isSoftwareAsset(value: unknown): value is SoftwareAsset {
@@ -326,8 +386,28 @@ export function isSoftwareAsset(value: unknown): value is SoftwareAsset {
     ['永久授权', '年度订阅', '破解版'].includes(String(value.licenseType)) &&
     ['正常', '即将到期', '过期停用'].includes(String(value.status)) &&
     typeof value.licenseTotal === 'number' &&
+    Number.isInteger(value.licenseTotal) &&
     typeof value.licenseUsed === 'number' &&
-    typeof value.price === 'number'
+    Number.isInteger(value.licenseUsed) &&
+    value.licenseTotal >= 0 &&
+    value.licenseUsed >= 0 &&
+    value.licenseUsed <= value.licenseTotal &&
+    typeof value.price === 'number' &&
+    Number.isFinite(value.price) &&
+    value.price >= 0 &&
+    String(value.id).length <= 100 &&
+    String(value.name).length <= 100 &&
+    String(value.version).length <= 100 &&
+    String(value.supplier).length <= 150 &&
+    String(value.assignedUsers).length <= 500 &&
+    String(value.assignedDepartments).length <= 500 &&
+    (value.expiryDate === '' || isDateOnly(String(value.expiryDate))) &&
+    (value.notes === undefined || (typeof value.notes === 'string' && value.notes.length <= 2000)) &&
+    (value.supplierUrl === undefined ||
+      (typeof value.supplierUrl === 'string' && value.supplierUrl.length <= 500)) &&
+    (value.purchaseDate === undefined ||
+      (typeof value.purchaseDate === 'string' &&
+        (value.purchaseDate === '' || isDateOnly(value.purchaseDate))))
   )
 }
 
@@ -338,9 +418,26 @@ export function isVirtualAsset(value: unknown): value is VirtualAsset {
       (key) => typeof value[key] === 'string',
     ) &&
     ['正常', '即将到期', '已停用'].includes(String(value.status)) &&
+    ['域名', '企业邮箱', '云服务器', '云存储', '系统账号', '业务文件', 'SSL 证书'].includes(
+      String(value.category),
+    ) &&
+    String(value.id).length <= 100 &&
+    String(value.name).length <= 100 &&
+    String(value.account).length <= 250 &&
+    String(value.manager).length <= 50 &&
+    String(value.business).length <= 200 &&
     isRecord(value.reminder) &&
     typeof value.reminder.enabled === 'boolean' &&
-    typeof value.reminder.days === 'number'
+    typeof value.reminder.days === 'number' &&
+    Number.isInteger(value.reminder.days) &&
+    value.reminder.days >= 0 &&
+    value.reminder.days <= 365 &&
+    (value.expiryDate === '' || isDateOnly(String(value.expiryDate))) &&
+    (value.provider === undefined ||
+      (typeof value.provider === 'string' && value.provider.length <= 150)) &&
+    (value.notes === undefined || (typeof value.notes === 'string' && value.notes.length <= 2000)) &&
+    (value.price === undefined ||
+      (typeof value.price === 'number' && Number.isFinite(value.price) && value.price >= 0))
   )
 }
 
@@ -349,16 +446,81 @@ export function isKeyboardMouse(value: unknown): value is KeyboardMouseRecord {
   return (
     typeof value.id === 'string' &&
     value.id.length > 0 &&
+    value.id.length <= 100 &&
     typeof value.name === 'string' &&
     value.name.trim().length > 0 &&
+    value.name.length <= 30 &&
     ['人体工学款', '常规无线款', '不需要无线鼠标'].includes(String(value.mouseType)) &&
     typeof value.keyboardRequested === 'boolean' &&
     typeof value.keyboardModel === 'string' &&
-    ['台式', '笔记本'].includes(String(value.computerType))
+    value.keyboardModel.length <= 100 &&
+    (!value.keyboardRequested || Boolean(value.keyboardModel.trim())) &&
+    ['台式', '笔记本'].includes(String(value.computerType)) &&
+    (value.notes === undefined ||
+      (typeof value.notes === 'string' && value.notes.length <= 2000)) &&
+    (value.registeredAt === undefined ||
+      (typeof value.registeredAt === 'string' &&
+        (value.registeredAt === '' || !Number.isNaN(Date.parse(value.registeredAt)))))
   )
 }
 
+function validateSnapshot(input: unknown): AssetSnapshot {
+  if (
+    !isRecord(input) ||
+    (input.version !== 1 && input.version !== 2) ||
+    typeof input.exportedAt !== 'string' ||
+    Number.isNaN(Date.parse(input.exportedAt)) ||
+    !Array.isArray(input.assets) ||
+    !Array.isArray(input.loanLogs)
+  ) {
+    throw new Error('备份文件格式不正确或版本不受支持')
+  }
+  const softwareAssets =
+    input.version === 2 && input.softwareAssets !== undefined ? input.softwareAssets : []
+  const virtualAssets =
+    input.version === 2 && input.virtualAssets !== undefined ? input.virtualAssets : []
+  const keyboardMouseRecords =
+    input.keyboardMouseRecords === undefined ? [] : input.keyboardMouseRecords
+  if (!Array.isArray(softwareAssets) || !Array.isArray(virtualAssets)) {
+    throw new Error('备份文件中的软件资产或虚拟资产列表格式无效')
+  }
+  if (!Array.isArray(keyboardMouseRecords)) {
+    throw new Error('备份文件中的键鼠登记列表格式无效')
+  }
+  if (!input.assets.every(isAsset) || !input.loanLogs.every(isAssetLoanLog)) {
+    throw new Error('备份文件包含格式无效的资产或借还日志')
+  }
+  if (!softwareAssets.every(isSoftwareAsset) || !virtualAssets.every(isVirtualAsset)) {
+    throw new Error('备份文件包含格式无效的软件或虚拟资产')
+  }
+  if (!keyboardMouseRecords.every(isKeyboardMouse)) {
+    throw new Error('备份文件包含格式无效的键鼠登记')
+  }
+  const collections = [
+    [input.assets, '资产编号'],
+    [input.loanLogs, '日志编号'],
+    [softwareAssets, '软件资产编号'],
+    [virtualAssets, '虚拟资源编号'],
+    [keyboardMouseRecords, '键鼠记录编号'],
+  ] as const
+  for (const [records, label] of collections) {
+    const ids = records.map((record) => record.id)
+    if (new Set(ids).size !== ids.length) throw new Error(`备份文件包含重复的${label}`)
+  }
+  return {
+    version: 2,
+    exportedAt: input.exportedAt,
+    assets: input.assets,
+    loanLogs: input.loanLogs,
+    softwareAssets,
+    virtualAssets,
+    keyboardMouseRecords,
+  }
+}
+
 export const assetStorageApi = {
+  validateSnapshot,
+
   async exportSnapshot(): Promise<AssetSnapshot> {
     const state = await getServerState()
     return {
@@ -373,55 +535,13 @@ export const assetStorageApi = {
   },
 
   async importSnapshot(input: unknown): Promise<AssetSnapshot> {
-    if (
-      !isRecord(input) ||
-      (input.version !== 1 && input.version !== 2) ||
-      typeof input.exportedAt !== 'string' ||
-      Number.isNaN(Date.parse(input.exportedAt)) ||
-      !Array.isArray(input.assets) ||
-      !Array.isArray(input.loanLogs)
-    ) {
-      throw new Error('备份文件格式不正确或版本不受支持')
-    }
-    const softwareAssets =
-      input.version === 2 && Array.isArray(input.softwareAssets) ? input.softwareAssets : []
-    const virtualAssets =
-      input.version === 2 && Array.isArray(input.virtualAssets) ? input.virtualAssets : []
-    const keyboardMouseRecords =
-      Array.isArray(input.keyboardMouseRecords) && input.keyboardMouseRecords.every(isKeyboardMouse)
-        ? input.keyboardMouseRecords
-        : []
-    if (!input.assets.every(isAsset) || !input.loanLogs.every(isAssetLoanLog)) {
-      throw new Error('备份文件包含格式无效的资产或借还日志')
-    }
-    if (!softwareAssets.every(isSoftwareAsset) || !virtualAssets.every(isVirtualAsset)) {
-      throw new Error('备份文件包含格式无效的软件或虚拟资产')
-    }
-    const ids = input.assets.map((asset) => asset.id)
-    if (new Set(ids).size !== ids.length) throw new Error('备份文件包含重复的资产编号')
-    if (new Set(softwareAssets.map((asset) => asset.id)).size !== softwareAssets.length) {
-      throw new Error('备份文件包含重复的软件资产编号')
-    }
-    if (new Set(virtualAssets.map((asset) => asset.id)).size !== virtualAssets.length) {
-      throw new Error('备份文件包含重复的虚拟资源编号')
-    }
-
+    const snapshot = validateSnapshot(input)
     await initializeServerData()
-    const assets = input.assets
-    const loanLogs = input.loanLogs
     await apiRequest(
       '/api/snapshot',
-      jsonRequest('PUT', { assets, loanLogs, softwareAssets, virtualAssets, keyboardMouseRecords }),
+      jsonRequest('PUT', snapshot),
     )
-    return {
-      version: 2,
-      exportedAt: new Date().toISOString(),
-      assets,
-      loanLogs,
-      softwareAssets,
-      virtualAssets,
-      keyboardMouseRecords,
-    }
+    return snapshot
   },
 
   async clearAll(): Promise<Asset[]> {

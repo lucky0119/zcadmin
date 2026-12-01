@@ -6,13 +6,20 @@ import {
   ExportOutlined,
   ImportOutlined,
   PlusOutlined,
-  ReloadOutlined,
 } from '@ant-design/icons-vue'
-import * as XLSX from 'xlsx'
-import { keyboardMouseApi } from '../../../services/assetApi'
+import ImportPreviewModal, {
+  type ImportPreviewRow,
+} from '../../../components/ImportPreviewModal.vue'
+import { dataImportApi, keyboardMouseApi } from '../../../services/assetApi'
 import type { ComputerType, KeyboardMouseRecord, MouseType } from '../../../services/assetTypes'
 import { downloadCsv } from '../../../services/exportCsv'
 import { formatDateTime, localDateKey } from '../helpers'
+import {
+  parseSpreadsheetRows,
+  readSpreadsheetRows,
+  spreadsheetCell,
+  type SpreadsheetIssue,
+} from '../../../services/spreadsheetImport'
 
 const records = ref<KeyboardMouseRecord[]>([])
 const loading = ref(false)
@@ -20,6 +27,15 @@ const search = ref('')
 const modalOpen = ref(false)
 const saving = ref(false)
 const editingId = ref<string | null>(null)
+const importing = ref(false)
+const importPreview = ref<{
+  fileName: string
+  records: KeyboardMouseRecord[]
+  created: number
+  updated: number
+  previewRows: ImportPreviewRow[]
+  issues: SpreadsheetIssue[]
+} | null>(null)
 
 const draft = reactive({
   name: '',
@@ -64,7 +80,7 @@ async function loadRecords() {
 }
 
 function nextRecordId(): string {
-  const dateKey = localDateKey(new Date()).replaceAll('-', '')
+  const dateKey = localDateKey(new Date()).replace(/-/g, '')
   let seq = records.value.length + 1
   let id = `JS-${dateKey}-${String(seq).padStart(3, '0')}`
   while (records.value.some((item) => item.id === id)) {
@@ -169,8 +185,6 @@ function exportCsvFile() {
 
 /* ------------------------- 导入 ------------------------- */
 
-const importing = ref(false)
-
 const IMPORT_HEADERS = [
   '姓名',
   '电脑类型',
@@ -188,90 +202,139 @@ function downloadImportTemplate() {
   message.success('模板已下载，按列填写后即可导入')
 }
 
-function pickCell(row: Record<string, unknown>, ...keys: string[]): string {
-  for (const key of keys) {
-    const value = row[key]
-    if (value !== undefined && value !== null && String(value).trim() !== '') {
-      return String(value).trim()
-    }
-  }
-  return ''
-}
-
-function normalizeComputerType(raw: string): ComputerType {
+function normalizeComputerType(raw: string): ComputerType | null {
   if (raw.includes('台式')) return '台式'
   if (raw.includes('笔记本') || raw.includes('手提')) return '笔记本'
-  return '笔记本'
+  return null
 }
 
-function normalizeMouseType(raw: string): MouseType {
+function normalizeMouseType(raw: string): MouseType | null {
   if (raw.includes('人体')) return '人体工学款'
   if (raw.includes('常规')) return '常规无线款'
   if (raw.includes('不需要') || raw.includes('无需') || raw.includes('不用'))
     return '不需要无线鼠标'
-  return '常规无线款'
+  return null
 }
 
-function normalizeBoolean(raw: string): boolean {
+function parseImportBoolean(raw: string): boolean | null {
   const text = raw.toLowerCase()
-  return text === '是' || text === 'y' || text === 'yes' || text === 'true' || text === '1'
+  if (['是', 'y', 'yes', 'true', '1'].includes(text)) return true
+  if (['否', 'n', 'no', 'false', '0'].includes(text)) return false
+  return text ? null : false
 }
 
-interface ImportResult {
-  creates: KeyboardMouseRecord[]
-  updates: Array<{ existing: KeyboardMouseRecord; next: KeyboardMouseRecord }>
-  skipped: number
+function downloadImportIssues() {
+  const issues = importPreview.value?.issues ?? []
+  downloadCsv(
+    '键鼠登记导入错误',
+    ['行号', '错误原因'],
+    issues.map((issue) => [issue.row, issue.message]),
+  )
+}
+
+function cancelImport() {
+  importPreview.value = null
 }
 
 async function handleImportUpload(file: File): Promise<boolean> {
   importing.value = true
   try {
-    const workbook = XLSX.read(await file.arrayBuffer(), { type: 'array' })
-    const sheet = workbook.Sheets[workbook.SheetNames[0] ?? '']
-    if (!sheet) throw new Error('文件中没有工作表')
-    const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, { defval: '' })
-    if (!rows.length) throw new Error('文件中没有数据行')
+    const sourceRows = await readSpreadsheetRows(file)
+    const seenNames = new Set<string>()
+    const usedIds = new Set(records.value.map((record) => record.id))
+    let sequence = records.value.length
+    const parsed = parseSpreadsheetRows(sourceRows, (row, rowNumber) => {
+      const value = (...headers: string[]) => spreadsheetCell(row, ...headers)
+      const name = value('姓名', '名称')
+      if (!name) throw new Error(`第 ${rowNumber} 行缺少姓名`)
+      if (name.length > 30) throw new Error(`第 ${rowNumber} 行姓名不能超过 30 个字符`)
+      const normalizedName = name.toLocaleLowerCase()
+      if (seenNames.has(normalizedName)) throw new Error(`第 ${rowNumber} 行姓名重复：${name}`)
+      seenNames.add(normalizedName)
 
-    const result: ImportResult = { creates: [], updates: [], skipped: 0 }
-    for (const row of rows) {
-      const name = pickCell(row, '姓名', '名称')
-      if (!name) {
-        result.skipped += 1
-        continue
+      const existing = records.value.find(
+        (record) => record.name.trim().toLocaleLowerCase() === normalizedName,
+      )
+      const computerText = value('电脑类型')
+      const computerType = computerText
+        ? normalizeComputerType(computerText)
+        : (existing?.computerType ?? '笔记本')
+      if (!computerType) throw new Error(`第 ${rowNumber} 行电脑类型无效：${computerText}`)
+
+      const mouseText = value('无线鼠标款式', '鼠标款式')
+      const mouseType = mouseText
+        ? normalizeMouseType(mouseText)
+        : (existing?.mouseType ?? '常规无线款')
+      if (!mouseType) throw new Error(`第 ${rowNumber} 行无线鼠标款式无效：${mouseText}`)
+
+      const requestedText = value('是否领用无线键盘', '是否领用键盘')
+      const parsedRequested = parseImportBoolean(requestedText)
+      if (parsedRequested === null) {
+        throw new Error(`第 ${rowNumber} 行是否领用无线键盘应填写是或否`)
       }
-      const computerType = normalizeComputerType(pickCell(row, '电脑类型'))
-      const mouseType = normalizeMouseType(pickCell(row, '无线鼠标款式', '鼠标款式'))
-      const keyboardRequested = normalizeBoolean(pickCell(row, '是否领用无线键盘', '是否领用键盘'))
+      const keyboardRequested = requestedText
+        ? parsedRequested
+        : (existing?.keyboardRequested ?? false)
+      const keyboardModelText = value('无线键盘型号', '键盘型号')
       const keyboardModel = keyboardRequested
-        ? pickCell(row, '无线键盘型号', '键盘型号') || '待补充'
+        ? keyboardModelText || existing?.keyboardModel || ''
         : ''
-      const notes = pickCell(row, '备注') || undefined
-
-      const existing = records.value.find((item) => item.name === name)
-      if (existing) {
-        result.updates.push({
-          existing,
-          next: { ...existing, computerType, mouseType, keyboardRequested, keyboardModel, notes },
-        })
-      } else {
-        result.creates.push({
-          id: '',
-          name,
-          computerType,
-          mouseType,
-          keyboardRequested,
-          keyboardModel,
-          notes,
-          registeredAt: new Date().toISOString(),
-        })
+      if (keyboardRequested && !keyboardModel.trim()) {
+        throw new Error(`第 ${rowNumber} 行已选择领用无线键盘，请填写键盘型号`)
       }
-    }
+      if (keyboardModel.length > 100) {
+        throw new Error(`第 ${rowNumber} 行键盘型号不能超过 100 个字符`)
+      }
+      const notes = value('备注') || existing?.notes || undefined
+      if (notes && notes.length > 2000) {
+        throw new Error(`第 ${rowNumber} 行备注不能超过 2000 个字符`)
+      }
+      let id = existing?.id
+      if (!id) {
+        do {
+          sequence += 1
+          id = `JS-${localDateKey(new Date()).replace(/-/g, '')}-${String(sequence).padStart(3, '0')}`
+        } while (usedIds.has(id))
+        usedIds.add(id)
+      }
+      return {
+        id,
+        name,
+        computerType,
+        mouseType,
+        keyboardRequested,
+        keyboardModel,
+        notes,
+        registeredAt: existing?.registeredAt ?? new Date().toISOString(),
+      }
+    })
 
-    if (!result.creates.length && !result.updates.length) {
-      message.warning('未解析到有效数据行（姓名列不能为空），请检查导入文件')
-      return false
+    const importedRows = parsed.records
+    const updatedIds = new Set(
+      importedRows
+        .filter((record) =>
+          records.value.some((current) => current.id === record.id),
+        )
+        .map((record) => record.id),
+    )
+    importPreview.value = {
+      fileName: file.name,
+      records: importedRows,
+      created: importedRows.length - updatedIds.size,
+      updated: updatedIds.size,
+      issues: parsed.issues,
+      previewRows: importedRows.slice(0, 5).map((record) => ({
+        key: record.id,
+        id: record.id,
+        name: record.name,
+        operation: updatedIds.has(record.id) ? '更新' : '新增',
+      })),
     }
-    confirmImport(file.name, result)
+    if (parsed.issues.length) {
+      message.warning(`有 ${parsed.issues.length} 行未通过校验，可下载错误明细`)
+    } else if (!importedRows.length) {
+      message.warning('文件中没有可导入的键鼠登记')
+    }
   } catch (error) {
     message.error(
       error instanceof Error ? error.message : '解析导入文件失败，请使用 xlsx/xls/csv 模板',
@@ -282,36 +345,31 @@ async function handleImportUpload(file: File): Promise<boolean> {
   return false
 }
 
-function confirmImport(filename: string, result: ImportResult) {
-  Modal.confirm({
-    title: '确认导入键鼠登记',
-    width: 460,
-    content: `文件「${filename}」解析完成：新增 ${result.creates.length} 条、按姓名更新 ${result.updates.length} 条、跳过 ${result.skipped} 行。是否执行？`,
-    okText: '执行导入',
-    cancelText: '取消',
-    async onOk() {
-      try {
-        let seq = records.value.length
-        for (const record of result.creates) {
-          seq += 1
-          record.id = `JS-${localDateKey(new Date()).replaceAll('-', '')}-${String(seq).padStart(3, '0')}`
-          while (records.value.some((item) => item.id === record.id)) {
-            seq += 1
-            record.id = `JS-${localDateKey(new Date()).replaceAll('-', '')}-${String(seq).padStart(3, '0')}`
-          }
-          records.value = await keyboardMouseApi.save(record)
-        }
-        for (const { next } of result.updates) {
-          records.value = await keyboardMouseApi.save(next)
-        }
-        message.success(
-          `导入完成：新增 ${result.creates.length} 条，更新 ${result.updates.length} 条`,
-        )
-      } catch (error) {
-        message.error(error instanceof Error ? error.message : '导入键鼠登记失败')
-      }
-    },
-  })
+async function confirmImport() {
+  const preview = importPreview.value
+  if (!preview || !preview.records.length) return
+  importing.value = true
+  try {
+    const result = await dataImportApi.apply({ keyboardMouseRecords: preview.records })
+    const importedById = new Map(preview.records.map((record) => [record.id, record]))
+    const existingIds = new Set(records.value.map((record) => record.id))
+    records.value = [
+      ...preview.records.filter((record) => !existingIds.has(record.id)),
+      ...records.value.map((record) => importedById.get(record.id) ?? record),
+    ]
+    const counts = result.counts.keyboardMouseRecords ?? {
+      created: preview.created,
+      updated: preview.updated,
+    }
+    importPreview.value = null
+    message.success(`导入完成：新增 ${counts.created} 条，更新 ${counts.updated} 条`)
+  } catch (error) {
+    message.error(
+      `导入失败，数据未写入：${error instanceof Error ? error.message : '服务器拒绝了导入数据'}`,
+    )
+  } finally {
+    importing.value = false
+  }
 }
 
 onMounted(loadRecords)
@@ -324,9 +382,6 @@ onMounted(loadRecords)
       <p>登记员工键鼠领用需求：无线鼠标款式、无线键盘与电脑类型，便于统一采购与发放。</p>
     </div>
     <a-space>
-      <a-button :loading="loading" @click="loadRecords"
-        ><template #icon><ReloadOutlined /></template>刷新</a-button
-      >
       <a-button @click="exportCsvFile"
         ><template #icon><ExportOutlined /></template>导出 CSV</a-button
       >
@@ -337,10 +392,10 @@ onMounted(loadRecords)
         accept=".xlsx,.xls,.csv"
         :show-upload-list="false"
         :before-upload="handleImportUpload"
-        :disabled="importing"
+        :disabled="importing || Boolean(importPreview)"
       >
         <a-button :loading="importing"
-          ><template #icon><ImportOutlined /></template>导入</a-button
+          ><template #icon><ImportOutlined /></template>导入数据</a-button
         >
       </a-upload>
       <a-button type="primary" @click="openCreate"
@@ -456,4 +511,17 @@ onMounted(loadRecords)
       </a-form-item>
     </a-form>
   </a-modal>
+  <ImportPreviewModal
+    :open="Boolean(importPreview)"
+    title="确认导入键鼠登记"
+    :file-name="importPreview?.fileName ?? ''"
+    :created="importPreview?.created ?? 0"
+    :updated="importPreview?.updated ?? 0"
+    :preview-rows="importPreview?.previewRows ?? []"
+    :issues="importPreview?.issues ?? []"
+    :loading="importing"
+    @cancel="cancelImport"
+    @confirm="confirmImport"
+    @download-issues="downloadImportIssues"
+  />
 </template>

@@ -23,6 +23,43 @@ body {
   background: #f4f6fa;
 }
 
+@media print {
+  @page {
+    size: A4;
+    margin: 10mm;
+  }
+
+  html,
+  body {
+    min-width: 0 !important;
+    min-height: 0 !important;
+    margin: 0 !important;
+    background: #fff !important;
+  }
+
+  body > :not(.label-print-sheet) {
+    display: none !important;
+  }
+
+  body > .label-print-sheet {
+    display: grid !important;
+    width: 100%;
+    max-height: none;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 4mm;
+    overflow: visible;
+    color: #242338;
+  }
+
+  .label-print-sheet > .label-card {
+    box-sizing: border-box;
+    min-height: 28mm;
+    border: 1px dashed #666;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+}
+
 button,
 input,
 textarea,

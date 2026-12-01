@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import QRCode from 'qrcode'
+import { message } from 'ant-design-vue'
 import { useWorkspace } from '../useWorkspace'
 import type { Asset } from '../../../services/assetApi'
 
@@ -8,7 +9,40 @@ const ws = useWorkspace()
 const keyword = ref('')
 const selectedIds = ref<string[]>([])
 const qrCache = new Map<string, string>()
+const qrPending = new Map<string, Promise<string>>()
 const qrVersion = ref(0)
+const printing = ref(false)
+
+function qrContent(asset: Asset) {
+  return `资产编号：${asset.id}\n资产名称：${asset.name}\n使用部门：${asset.department || '—'}`
+}
+
+function getQrCode(asset: Asset) {
+  const content = qrContent(asset)
+  const cached = qrCache.get(content)
+  if (cached) return Promise.resolve(cached)
+  const pending = qrPending.get(content)
+  if (pending) return pending
+
+  const generated = QRCode.toDataURL(content, {
+    width: 220,
+    margin: 1,
+    color: { dark: '#242338', light: '#ffffff' },
+  })
+    .then((dataUrl) => {
+      qrCache.set(content, dataUrl)
+      return dataUrl
+    })
+    .finally(() => {
+      qrPending.delete(content)
+    })
+  qrPending.set(content, generated)
+  return generated
+}
+
+function onSelectionChange(keys: Array<string | number>) {
+  selectedIds.value = keys.map(String)
+}
 
 const searchableAssets = computed(() => {
   const text = keyword.value.trim().toLowerCase()
@@ -30,10 +64,15 @@ const selectedAssets = computed(() =>
 const labelItems = computed(() =>
   selectedAssets.value.map((asset) => ({
     ...asset,
-    qr: qrCache.get(asset.id) ?? '',
+    qr: qrCache.get(qrContent(asset)) ?? '',
     version: qrVersion.value,
   })),
 )
+
+const rowSelection = computed(() => ({
+  selectedRowKeys: selectedIds.value,
+  onChange: onSelectionChange,
+}))
 
 const columns = [
   { title: '资产编号', dataIndex: 'id', key: 'id', width: 150 },
@@ -45,27 +84,38 @@ const columns = [
 
 watch(
   selectedAssets,
-  async (assets) => {
-    for (const asset of assets) {
-      if (qrCache.has(asset.id)) continue
-      const content = `资产编号：${asset.id}\n资产名称：${asset.name}\n使用部门：${asset.department || '—'}`
-      try {
-        qrCache.set(
-          asset.id,
-          await QRCode.toDataURL(content, { width: 220, margin: 1, color: { dark: '#242338', light: '#ffffff' } }),
-        )
-        qrVersion.value += 1
-      } catch {
-        // 单个二维码生成失败不应影响其余标签
-      }
-    }
+  (assets) => {
+    void prepareQrs(assets).catch((error: unknown) => {
+      void message.error(error instanceof Error ? `二维码生成失败：${error.message}` : '二维码生成失败')
+    })
   },
-  { immediate: true, deep: true },
+  { immediate: true },
 )
 
-function printLabels() {
+async function prepareQrs(assets: Asset[]) {
+  await Promise.all(assets.map((asset) => getQrCode(asset)))
+  qrVersion.value += 1
+}
+
+async function printLabels() {
   if (labelItems.value.length === 0) return
-  window.print()
+  printing.value = true
+  try {
+    await prepareQrs(selectedAssets.value)
+    await nextTick()
+    const images = Array.from(
+      document.querySelectorAll<HTMLImageElement>('.label-print-sheet .label-qr'),
+    )
+    if (images.length !== selectedAssets.value.length) {
+      throw new Error('二维码标签未全部准备完成，请稍后重试')
+    }
+    await Promise.all(images.map((image) => image.decode()))
+    window.print()
+  } catch (error) {
+    void message.error(error instanceof Error ? `标签准备失败：${error.message}` : '标签准备失败，请重试')
+  } finally {
+    printing.value = false
+  }
 }
 </script>
 
@@ -77,7 +127,14 @@ function printLabels() {
     </div>
     <a-space>
       <a-tag color="blue">已选 {{ selectedIds.length }} 项</a-tag>
-      <a-button type="primary" :disabled="selectedIds.length === 0" @click="printLabels">打印标签</a-button>
+      <a-button
+        type="primary"
+        :loading="printing"
+        :disabled="selectedIds.length === 0"
+        @click="printLabels"
+      >
+        打印标签
+      </a-button>
     </a-space>
   </div>
 
@@ -88,7 +145,7 @@ function printLabels() {
         <a-table
           :columns="columns"
           :data-source="searchableAssets"
-          :row-selection="{ selectedRowKeys: selectedIds, onChange: (keys: string[]) => (selectedIds = keys) }"
+          :row-selection="rowSelection"
           :pagination="{ pageSize: 10, showSizeChanger: true }"
           :scroll="{ x: 620, y: 460 }"
           row-key="id"
@@ -122,9 +179,26 @@ function printLabels() {
       </a-card>
     </a-col>
   </a-row>
+
+  <Teleport to="body">
+    <div v-if="printing" class="label-print-sheet">
+      <div v-for="item in labelItems" :key="`${item.id}-${item.version}`" class="label-card">
+        <img v-if="item.qr" class="label-qr" :src="item.qr" :alt="`${item.id} 二维码`" />
+        <div class="label-info">
+          <strong :title="item.name">{{ item.name }}</strong>
+          <span class="label-id">{{ item.id }}</span>
+          <small>{{ item.brandModel || '—' }}</small>
+          <small>{{ item.department || item.owner || '—' }}</small>
+        </div>
+      </div>
+    </div>
+  </Teleport>
 </template>
 
 <style scoped>
+.label-print-sheet {
+  display: none;
+}
 .label-sheet {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
@@ -158,9 +232,12 @@ function printLabels() {
 }
 .label-info {
   min-width: 0;
+  height: 66px;
   display: flex;
   flex-direction: column;
+  justify-content: center;
   gap: 3px;
+  overflow: hidden;
 }
 .label-info strong {
   font-size: 13px;
@@ -175,29 +252,8 @@ function printLabels() {
 .label-info small {
   color: #616477;
   font-size: 11px;
-}
-
-@media print {
-  :global(body *) {
-    visibility: hidden !important;
-  }
-  :global(.label-sheet, .label-sheet *) {
-    visibility: visible !important;
-  }
-  :global(.label-sheet) {
-    position: absolute;
-    left: 0;
-    top: 0;
-    width: 100%;
-    max-height: none;
-    overflow: visible;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 6mm;
-  }
-  :global(.label-card) {
-    min-height: 28mm;
-    border: 1px dashed #666;
-    break-inside: avoid;
-  }
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 </style>
