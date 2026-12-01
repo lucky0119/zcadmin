@@ -1387,8 +1387,13 @@ async function handleApiRequest(request, response) {
     const keyboardMouseDelete = pathname.match(/^\/api\/keyboard-mouse\/([^/]+)$/)
     if (keyboardMouseDelete && method === 'DELETE')
       return await handleKeyboardMouseDelete(decodeURIComponent(keyboardMouseDelete[1]), response, session)
-    if (pathname === '/api/data-import' && method === 'POST')
+    if (pathname === '/api/data-import' && method === 'POST') {
+      if (!isAdmin) {
+        sendJson(response, 403, { error: '仅系统管理员可批量导入' })
+        return true
+      }
       return await handleDataImport(request, response, session)
+    }
     if (pathname === '/api/snapshot' && method === 'PUT') {
       if (!isAdmin) {
         sendJson(response, 403, { error: '仅系统管理员可导入备份' })

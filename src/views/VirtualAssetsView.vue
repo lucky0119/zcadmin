@@ -305,14 +305,14 @@ const filteredRows = computed(() => {
     const matchesReminder = !onlyReminder.value || isReminderDue(row)
     return matchesText && matchesCategory && matchesStatus && matchesReminder
   })
-
-  function clearFilters() {
-    keyword.value = ''
-    categoryFilter.value = 'all'
-    statusFilter.value = 'all'
-    onlyReminder.value = false
-  }
 })
+
+function clearFilters() {
+  keyword.value = ''
+  categoryFilter.value = 'all'
+  statusFilter.value = 'all'
+  onlyReminder.value = false
+}
 
 function isReminderDue(row: VirtualAsset) {
   if (!row.reminder?.enabled || row.status === '已停用') return false
