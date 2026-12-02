@@ -44,6 +44,7 @@ import {
   isPlaceholderName,
   notifyLoanRequestReviewed,
   runCronTask,
+  runDailyDigest,
   saveUserName,
   sendFeishuTestCard,
   unbindFeishuUser,
@@ -304,6 +305,10 @@ async function handleLoanRequests(request, response, session, canManage) {
     return requestRecord
   })
   sendJson(response, 200, result)
+  // 页面提交的领用申请也即时通知飞书管理员；推送失败不影响申请结果
+  void runDailyDigest().catch((error) => {
+    console.error('[feishu] 新申请待办推送失败：', error.message)
+  })
 }
 
 async function handleLoanReview(request, response, loanReview, session) {

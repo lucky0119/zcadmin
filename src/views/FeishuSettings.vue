@@ -361,9 +361,9 @@ onMounted(load)
 
       <a-row :gutter="16" style="margin-top: 4px">
         <a-col :xs="24" :sm="8">
-          <a-form-item label="管理员待办日报">
+          <a-form-item label="管理员待办提醒">
             <a-switch v-model:checked="draft.digestEnabled" />
-            <span class="feishu-hint">每天推送待审批、即将到期、逾期统计</span>
+            <span class="feishu-hint">有待审批或到期/逾期时才推送，无事项不打扰</span>
           </a-form-item>
         </a-col>
         <a-col :xs="24" :sm="8">
@@ -378,7 +378,7 @@ onMounted(load)
           </a-form-item>
         </a-col>
         <a-col :xs="24" :sm="8">
-          <a-form-item label="日报接收人">
+          <a-form-item label="待办接收人">
             <a-select
               v-model:value="draft.digestRecipients"
               mode="tags"
@@ -397,7 +397,7 @@ onMounted(load)
         banner
         style="margin-bottom: 12px"
         message="定时任务运行状态"
-        :description="`最近到期提醒：${status?.settings.lastCronRuns?.reminders || '未执行'}；最近待办日报：${status?.settings.lastCronRuns?.digest || '未执行'}。定时任务由服务器 crontab 每天触发。`"
+        :description="`最近到期提醒：${status?.settings.lastCronRuns?.reminders || '未执行'}；最近待办提醒：${status?.settings.lastCronRuns?.digest || '未执行'}。服务器定时轮询，有事才推送、同一批事项不重复推送。`"
       />
 
       <a-space>

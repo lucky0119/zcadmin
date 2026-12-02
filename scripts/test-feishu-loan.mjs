@@ -377,7 +377,7 @@ async function main() {
   assert.equal(sent.length, beforeStale, '超过 10 分钟的消息被重推时不应再发卡')
   ok('过期消息被重推时不再发卡')
 
-  // 14. 定时提醒 / 待办日报：今天到期的 A-003 归李四，日报接收人按姓名配「张三」
+  // 14. 定时提醒 / 按需待办：今天到期的 A-003 归李四，待办接收人按姓名配「张三」
   await mutateState((draft) => {
     draft.feishuUserLinks ??= {}
     draft.feishuUserLinks[OPEN_ID] = { ...(draft.feishuUserLinks[OPEN_ID] ?? {}), name: '张三' }
@@ -389,6 +389,8 @@ async function main() {
     draft.feishuSettings.digestEnabled = true
     draft.feishuSettings.reminderDaysBefore = 1
     draft.feishuSettings.lastCronRuns = {}
+    draft.feishuSettings.todoFingerprint = ''
+    draft.feishuSettings.reminderFingerprint = ''
   })
   const { runLoanReminders, runDailyDigest } = await import('../server/feishu-loan.mjs')
 
@@ -404,18 +406,62 @@ async function main() {
   assert.equal(buttons(card).find((item) => item.action === 'confirmReturn')?.assetId, 'A-003')
   ok('到期提醒私信借用人，含归还按钮')
 
-  assert.equal((await runLoanReminders()).skipped, true, '同一天重复触发必须跳过')
-  ok('同一天重复触发到期提醒自动跳过')
+  assert.equal((await runLoanReminders()).skipped, true, '同一批到期事项重复触发必须跳过')
+  ok('同一批到期事项重复推送自动跳过')
 
   const beforeDigest = sent.length
   const digestResult = await runDailyDigest({ force: true })
-  assert.equal(digestResult.sent, 1, '待办日报应发给张三')
+  assert.equal(digestResult.sent, 1, '待办提醒应发给张三')
   assert.deepEqual(digestResult.recipients, ['张三'])
   assert.equal(sent.length, beforeDigest + 1)
   card = lastCard()
-  assert.match(cardText(card), /资产待办日报/)
+  assert.match(cardText(card), /资产待办提醒/)
   assert.match(cardText(card), /待审批/)
-  ok('待办日报按姓名解析管理员并推送统计卡片')
+  ok('待办提醒按姓名解析管理员并推送统计卡片')
+
+  // 15. 无待办事项不推送；出现新的审批事件后才推，同一批事项不重复轰炸
+  await mutateState((draft) => {
+    const asset = draft.assets.find((item) => item.id === 'A-003')
+    asset.dueDate = '2099-12-31'
+    draft.feishuSettings.todoFingerprint = ''
+    draft.feishuSettings.reminderFingerprint = ''
+    draft.feishuSettings.lastCronRuns = {}
+  })
+  const beforeQuiet = sent.length
+  const quietDigest = await runDailyDigest({ force: true })
+  assert.equal(quietDigest.sent, 0, '无待办事项时不应推送空卡片')
+  assert.equal(quietDigest.reason, '当前无待办事项')
+  assert.equal(sent.length, beforeQuiet)
+  const quietReminder = await runLoanReminders({ force: true })
+  assert.equal(quietReminder.sent, 0, '没有到期事件时不应推送借用人提醒')
+  assert.equal(sent.length, beforeQuiet)
+  ok('无审批与到期事件时完全静默')
+
+  await mutateState((draft) => {
+    draft.loanRequests.push({
+      id: 'R-NEW-1',
+      assetId: 'A-002',
+      assetName: '测试设备',
+      borrower: '王五',
+      dueDate: today,
+      status: '待审批',
+      source: 'feishu',
+    })
+  })
+  const beforeNewEvent = sent.length
+  const newEventDigest = await runDailyDigest()
+  assert.equal(newEventDigest.sent, 1, '出现新待审批事件后应主动推送待办')
+  assert.equal(newEventDigest.counts.pending, 1)
+  assert.equal(sent.length, beforeNewEvent + 1)
+  assert.match(cardText(lastCard()), /王五 申请 测试设备/)
+  ok('新审批事件触发待办推送')
+
+  const beforeRepeat = sent.length
+  const repeatDigest = await runDailyDigest()
+  assert.equal(repeatDigest.sent, 0, '同一批待办事项不应重复推送')
+  assert.equal(repeatDigest.skipped, true)
+  assert.equal(sent.length, beforeRepeat)
+  ok('同一批待办事项不重复推送')
 
   // 12. HTTP 端点：challenge 放行、伪造事件 403
   process.env.FEISHU_CRON_SECRET = 'test-cron-secret'

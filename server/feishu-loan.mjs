@@ -940,6 +940,12 @@ async function handleCardAction(evt) {
   if (action === 'submit') {
     try {
       const { record, asset } = await submitRequest(user, assetId, Number(evt.value?.days))
+      // 新审批事件即时提醒管理员，不等下一轮定时轮询；同一批事项由指纹保证不重复推送
+      try {
+        await runDailyDigest()
+      } catch (error) {
+        console.error('[feishu] 新申请待办推送失败：', error.message)
+      }
       return {
         toast: { type: 'success', content: '申请已提交，等待管理员审批' },
         card: { type: 'raw', data: submittedCard(record, asset) },
@@ -1138,7 +1144,7 @@ export async function sendFeishuTestCard(openId) {
   return true
 }
 
-// ---- 定时提醒 / 待办日报 ----
+// ---- 定时提醒 / 按需待办 ----
 
 function parseDateKey(value) {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value ?? ''))
@@ -1262,7 +1268,7 @@ function digestCard({ today, pending, dueSoon, overdue }) {
   if (siteUrl) elements.push(actions([button('打开资产管理后台', null, 'primary', siteUrl)]))
   elements.push(note('提醒提前天数与接收人可在「飞书设置」里调整。'))
   return card({
-    title: `资产待办日报 · ${today}`,
+    title: `资产待办提醒 · ${today}`,
     template: overdue.length ? 'orange' : 'blue',
     elements,
   })
@@ -1296,17 +1302,22 @@ function resolveRecipients(state) {
   return { resolved, missing }
 }
 
-/** 按天幂等：同一天重复触发不重复轰炸；force=true 供手工补发 */
-function alreadyRan(settings, key, today) {
-  return settings?.lastCronRuns?.[key] === today
+/** 按「事项集合」幂等：没有新事项就不重复推送；force=true 供手工补发 */
+function cronKey(task) {
+  return task === 'loan-reminders' ? 'reminders' : 'digest'
 }
 
-async function markCronRun(task, today) {
-  const key = task === 'loan-reminders' ? 'reminders' : 'digest'
+function fingerprint(values) {
+  return [...values].map((value) => String(value ?? '')).filter(Boolean).sort().join(',')
+}
+
+async function markCronRun(task, today, signature) {
+  const key = cronKey(task)
   await mutateState((draft) => {
     draft.feishuSettings ??= {}
     draft.feishuSettings.lastCronRuns ??= {}
     draft.feishuSettings.lastCronRuns[key] = today
+    draft.feishuSettings[key === 'reminders' ? 'reminderFingerprint' : 'todoFingerprint'] = signature
   })
 }
 
@@ -1319,10 +1330,6 @@ export async function runLoanReminders(options = {}) {
   const state = current.state
   const settings = state.feishuSettings ?? {}
   const today = localDateKey()
-  const key = 'reminders'
-  if (!options.force && alreadyRan(settings, key, today)) {
-    return { task: 'loan-reminders', sent: 0, skipped: true, reason: '今日已推送', today }
-  }
 
   const threshold = reminderDaysBefore(state)
   const groups = new Map()
@@ -1339,6 +1346,35 @@ export async function runLoanReminders(options = {}) {
     groups.get(openId).push({ asset, left })
   }
 
+  if (!groups.size) {
+    return {
+      task: 'loan-reminders',
+      today,
+      sent: 0,
+      skipped: true,
+      reason: '当前没有到期或逾期的借用',
+      unresolved,
+      errors: [],
+    }
+  }
+  // 同一批事项（同一人 + 同一设备 + 同一应还日）不重复推送；新增事项才会再次触发
+  const signature = fingerprint(
+    [...groups].flatMap(([openId, items]) =>
+      items.map(({ asset }) => `${openId}:${asset.id}:${asset.dueDate}`),
+    ),
+  )
+  if (!options.force && settings.reminderFingerprint === signature) {
+    return {
+      task: 'loan-reminders',
+      today,
+      sent: 0,
+      skipped: true,
+      reason: '到期事项未变化',
+      signature,
+      unresolved,
+    }
+  }
+
   const errors = []
   let sent = 0
   for (const [openId, items] of groups) {
@@ -1349,11 +1385,12 @@ export async function runLoanReminders(options = {}) {
       errors.push(`open_id …${openId.slice(-6)}：${error.message}`)
     }
   }
-  await markCronRun('loan-reminders', today)
+  await markCronRun('loan-reminders', today, signature)
   return {
     task: 'loan-reminders',
     today,
     sent,
+    signature,
     recipients: groups.size,
     overdue: [...groups.values()].flat().filter((item) => item.left < 0).length,
     dueSoon: [...groups.values()].flat().filter((item) => item.left >= 0).length,
@@ -1362,32 +1399,57 @@ export async function runLoanReminders(options = {}) {
   }
 }
 
-/** 管理员每日待办：待审批 / 即将到期 / 逾期三件套，按姓名配置接收人 */
+/** 管理员按需待办：只有待审批 / 到期 / 逾期事件出现时才推送，同一批事项不重复轰炸 */
 export async function runDailyDigest(options = {}) {
   const current = await readStoredState()
   const state = current.state
   const settings = state.feishuSettings ?? {}
   const today = localDateKey()
-  if (!options.force && alreadyRan(settings, 'digest', today)) {
-    return { task: 'daily-digest', sent: 0, skipped: true, reason: '今日已推送', today }
-  }
   if (settings.digestEnabled === false) {
-    return { task: 'daily-digest', sent: 0, skipped: true, reason: '待办日报已关闭', today }
+    return { task: 'daily-digest', sent: 0, skipped: true, reason: '待办提醒已关闭', today }
   }
 
   const threshold = reminderDaysBefore(state)
   const loans = activeLoans(state)
-  const counts = {
-    pending: (state.loanRequests ?? []).filter((item) => item.status === '待审批').length,
-    dueSoon: loans.filter((item) => {
-      const left = daysUntil(item.dueDate, today)
-      return left !== null && left >= 0 && left <= threshold
-    }).length,
-    overdue: loans.filter((item) => {
-      const left = daysUntil(item.dueDate, today)
-      return left !== null && left < 0
-    }).length,
+  const pending = (state.loanRequests ?? []).filter((item) => item.status === '待审批')
+  const dueSoon = loans.filter((item) => {
+    const left = daysUntil(item.dueDate, today)
+    return left !== null && left >= 0 && left <= threshold
+  })
+  const overdue = loans.filter((item) => {
+    const left = daysUntil(item.dueDate, today)
+    return left !== null && left < 0
+  })
+  const counts = { pending: pending.length, dueSoon: dueSoon.length, overdue: overdue.length }
+  if (!counts.pending && !counts.dueSoon && !counts.overdue) {
+    return {
+      task: 'daily-digest',
+      today,
+      sent: 0,
+      skipped: true,
+      reason: '当前无待办事项',
+      counts,
+    }
   }
+
+  // 待办事项集合变化时才有新事件；同一批事项不因为定时轮询反复推送
+  const signature = [
+    fingerprint(pending.map((item) => item.id)),
+    fingerprint(dueSoon.map((item) => item.id)),
+    fingerprint(overdue.map((item) => item.id)),
+  ].join('|')
+  if (!options.force && settings.todoFingerprint === signature) {
+    return {
+      task: 'daily-digest',
+      today,
+      sent: 0,
+      skipped: true,
+      reason: '待办事项未变化',
+      counts,
+      signature,
+    }
+  }
+
   const { resolved, missing } = resolveRecipients(state)
   if (!resolved.length) {
     return {
@@ -1397,22 +1459,12 @@ export async function runDailyDigest(options = {}) {
       skipped: true,
       reason: '没有可解析的接收人（请先让管理员跟机器人说一次话）',
       counts,
+      signature,
       missing,
     }
   }
 
-  const body = digestCard({
-    today,
-    pending: (state.loanRequests ?? []).filter((item) => item.status === '待审批'),
-    dueSoon: loans.filter((item) => {
-      const left = daysUntil(item.dueDate, today)
-      return left !== null && left >= 0 && left <= threshold
-    }),
-    overdue: loans.filter((item) => {
-      const left = daysUntil(item.dueDate, today)
-      return left !== null && left < 0
-    }),
-  })
+  const body = digestCard({ today, pending, dueSoon, overdue })
   const errors = []
   let sent = 0
   for (const { openId } of resolved) {
@@ -1423,11 +1475,21 @@ export async function runDailyDigest(options = {}) {
       errors.push(`open_id …${openId.slice(-6)}：${error.message}`)
     }
   }
-  await markCronRun('daily-digest', today)
-  return { task: 'daily-digest', today, sent, counts, recipients: resolved.map((r) => r.name), missing, errors }
+  // 全部发送失败时不记录指纹，下一轮定时轮询自动重试
+  if (sent > 0) await markCronRun('daily-digest', today, signature)
+  return {
+    task: 'daily-digest',
+    today,
+    sent,
+    counts,
+    signature,
+    recipients: resolved.map((r) => r.name),
+    missing,
+    errors,
+  }
 }
 
-/** cron 接口统一入口：task=all 时先提醒借用人，再给管理员发日报 */
+/** cron 接口统一入口：task=all 时先提醒借用人，再给管理员推待办（无事件不推送） */
 export async function runCronTask(task, options = {}) {
   if (task === 'loan-reminders') return runLoanReminders(options)
   if (task === 'daily-digest') return runDailyDigest(options)
