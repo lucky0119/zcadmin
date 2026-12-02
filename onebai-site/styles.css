@@ -88,6 +88,9 @@ body {
 .link-btn:hover { color: var(--blue-dark); }
 
 footer { text-align: center; color: var(--muted); font-size: 12px; margin-top: 28px; }
+footer .beian { margin-top: 6px; }
+footer .beian a { color: var(--muted); text-decoration: none; }
+footer .beian a:hover { color: var(--blue-dark); text-decoration: underline; }
 
 @media (max-width: 720px) {
   .page { padding-top: 20px; }

@@ -136,9 +136,16 @@ onMounted(ws.loadData)
         />
       </a-layout-content>
 
-      <a-layout-footer class="app-footer"
-        >{{ ws.sitePreferences.siteTitle }} · IT 资产管理系统</a-layout-footer
-      >
+      <a-layout-footer class="app-footer">
+        <div>{{ ws.sitePreferences.siteTitle }} · IT 资产管理系统</div>
+        <a
+          class="beian-link"
+          href="https://beian.miit.gov.cn/"
+          target="_blank"
+          rel="noopener noreferrer"
+          >赣ICP备19012083号-1</a
+        >
+      </a-layout-footer>
     </a-layout>
   </a-layout>
 

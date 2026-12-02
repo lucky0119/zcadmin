@@ -68,6 +68,15 @@ async function submitLogin() {
         >
       </a-form>
     </a-card>
-    <div class="login-footer">{{ sitePreferences.siteTitle }} · 资产管理系统</div>
+    <div class="login-footer">
+      <div>{{ sitePreferences.siteTitle }} · 资产管理系统</div>
+      <a
+        class="beian-link"
+        href="https://beian.miit.gov.cn/"
+        target="_blank"
+        rel="noopener noreferrer"
+        >赣ICP备19012083号-1</a
+      >
+    </div>
   </main>
 </template>
