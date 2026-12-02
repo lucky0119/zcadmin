@@ -313,6 +313,22 @@ async function main() {
   assert.match(cardText(card), /无法代为归还/)
   ok('拒绝代他人归还')
 
+  // 8c. 「查 A-001」单台详情：编号精确命中，字段齐全
+  await handleFeishuEvent(eventMessage(OPEN_ID, '查 A-001'))
+  card = lastCard()
+  assert.match(cardText(card), /资产详情 · A-001/)
+  assert.match(cardText(card), /CPU 性能/)
+  assert.match(cardText(card), /应还日期/)
+  assert.match(cardText(card), /采购日期/)
+  assert.equal(buttons(card).find((item) => item.action === 'pick')?.assetId, 'A-001')
+  ok('「查 A-001」返回单台设备完整详情')
+
+  // 8d. 「查 戴尔」按型号模糊查详情
+  await handleFeishuEvent(eventMessage(OPEN_ID, '查 戴尔'))
+  card = lastCard()
+  assert.match(cardText(card), /Dell R750/)
+  ok('「查 戴尔」按品牌型号查到详情')
+
   // 9. 「借 A-002」定向申请
   await handleFeishuEvent(eventMessage(OPEN_ID, '借 A-002'))
   card = lastCard()
@@ -361,7 +377,49 @@ async function main() {
   assert.equal(sent.length, beforeStale, '超过 10 分钟的消息被重推时不应再发卡')
   ok('过期消息被重推时不再发卡')
 
+  // 14. 定时提醒 / 待办日报：今天到期的 A-003 归李四，日报接收人按姓名配「张三」
+  await mutateState((draft) => {
+    draft.feishuUserLinks ??= {}
+    draft.feishuUserLinks[OPEN_ID] = { ...(draft.feishuUserLinks[OPEN_ID] ?? {}), name: '张三' }
+    draft.feishuUserLinks['ou_test_lisi_0002'] = { name: '李四', linkedAt: '', lastSeenAt: '' }
+    const asset = draft.assets.find((item) => item.id === 'A-003')
+    asset.feishuOpenId = 'ou_test_lisi_0002'
+    asset.dueDate = today
+    draft.feishuSettings.digestRecipients = ['张三']
+    draft.feishuSettings.digestEnabled = true
+    draft.feishuSettings.reminderDaysBefore = 1
+    draft.feishuSettings.lastCronRuns = {}
+  })
+  const { runLoanReminders, runDailyDigest } = await import('../server/feishu-loan.mjs')
+
+  const beforeReminder = sent.length
+  const reminderResult = await runLoanReminders({ force: true })
+  assert.equal(reminderResult.sent, 1, '应给李四发一条到期提醒')
+  assert.equal(reminderResult.dueSoon, 1)
+  assert.equal(sent.length, beforeReminder + 1)
+  assert.equal(sent.at(-1).receiveIdType, 'open_id')
+  card = lastCard()
+  assert.match(cardText(card), /今天到期/)
+  assert.match(cardText(card), /红米Book14/)
+  assert.equal(buttons(card).find((item) => item.action === 'confirmReturn')?.assetId, 'A-003')
+  ok('到期提醒私信借用人，含归还按钮')
+
+  assert.equal((await runLoanReminders()).skipped, true, '同一天重复触发必须跳过')
+  ok('同一天重复触发到期提醒自动跳过')
+
+  const beforeDigest = sent.length
+  const digestResult = await runDailyDigest({ force: true })
+  assert.equal(digestResult.sent, 1, '待办日报应发给张三')
+  assert.deepEqual(digestResult.recipients, ['张三'])
+  assert.equal(sent.length, beforeDigest + 1)
+  card = lastCard()
+  assert.match(cardText(card), /资产待办日报/)
+  assert.match(cardText(card), /待审批/)
+  ok('待办日报按姓名解析管理员并推送统计卡片')
+
   // 12. HTTP 端点：challenge 放行、伪造事件 403
+  process.env.FEISHU_CRON_SECRET = 'test-cron-secret'
+  process.env.FEISHU_DIGEST_NAMES = '张三'
   const { spawn } = await import('node:child_process')
   let server = spawn(process.execPath, ['server/index.mjs'], {
     env: { ...process.env, PORT: String(APP_PORT), HOST: '127.0.0.1' },
@@ -387,6 +445,31 @@ async function main() {
   assert.equal(challengeRes.status, 200)
   assert.equal((await challengeRes.json()).challenge, 'http-challenge')
   ok('公开端点无需登录即可完成飞书地址校验')
+
+  const cronUnauth = await fetch(`${base}/api/feishu/cron`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ task: 'daily-digest' }),
+  })
+  assert.equal(cronUnauth.status, 401, '定时任务没有密钥必须拒绝')
+  ok('定时任务缺少密钥返回 401')
+
+  const cronOk = await fetch(`${base}/api/feishu/cron`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-cron-secret': 'test-cron-secret' },
+    body: JSON.stringify({ task: 'daily-digest', force: true }),
+  })
+  assert.equal(cronOk.status, 200)
+  assert.equal((await cronOk.json()).task, 'daily-digest')
+  ok('定时任务密钥正确时正常执行')
+
+  const cronBadTask = await fetch(`${base}/api/feishu/cron`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-cron-secret': 'test-cron-secret' },
+    body: JSON.stringify({ task: 'unknown' }),
+  })
+  assert.equal(cronBadTask.status, 400)
+  ok('定时任务拒绝未知任务类型')
 
   const forgedEvent = eventMessage(OPEN_ID, '借')
   forgedEvent.header.token = 'forged-token'

@@ -43,6 +43,7 @@ import {
   handleFeishuEvent,
   isPlaceholderName,
   notifyLoanRequestReviewed,
+  runCronTask,
   saveUserName,
   sendFeishuTestCard,
   unbindFeishuUser,
@@ -1073,6 +1074,17 @@ async function handleFeishuStatus(request, response) {
       enabled: settings.enabled !== false,
       notifyOnReview: settings.notifyOnReview !== false,
       maxListSize: Number(settings.maxListSize) || 8,
+      digestEnabled: settings.digestEnabled !== false,
+      reminderDaysBefore:
+        Number.isInteger(Number(settings.reminderDaysBefore)) &&
+        Number(settings.reminderDaysBefore) >= 0 &&
+        Number(settings.reminderDaysBefore) <= 30
+          ? Number(settings.reminderDaysBefore)
+          : 1,
+      digestRecipients: Array.isArray(settings.digestRecipients)
+        ? settings.digestRecipients.filter((item) => typeof item === 'string')
+        : [],
+      lastCronRuns: settings.lastCronRuns ?? {},
     },
     boundUsers: Object.entries(links).map(([openId, link]) => ({
       // 仅系统管理员可见；open_id 是本应用内的用户标识，不含敏感信息
@@ -1121,6 +1133,31 @@ async function handleFeishuSettingsPatch(request, response, session) {
     }
     patch.maxListSize = size
   }
+  if (body.digestEnabled !== undefined) {
+    if (typeof body.digestEnabled !== 'boolean') {
+      sendJson(response, 400, { error: 'digestEnabled 必须是布尔值' })
+      return
+    }
+    patch.digestEnabled = body.digestEnabled
+  }
+  if (body.reminderDaysBefore !== undefined) {
+    const days = Number(body.reminderDaysBefore)
+    if (!Number.isInteger(days) || days < 0 || days > 30) {
+      sendJson(response, 400, { error: '提醒提前天数需为 0-30 之间的整数' })
+      return
+    }
+    patch.reminderDaysBefore = days
+  }
+  if (body.digestRecipients !== undefined) {
+    if (
+      !Array.isArray(body.digestRecipients) ||
+      body.digestRecipients.some((item) => typeof item !== 'string' || !item.trim())
+    ) {
+      sendJson(response, 400, { error: '待办接收人必须是非空字符串数组' })
+      return
+    }
+    patch.digestRecipients = [...new Set(body.digestRecipients.map((item) => item.trim()))].slice(0, 20)
+  }
   if (Object.keys(patch).length === 0) {
     sendJson(response, 400, { error: '没有可更新的字段' })
     return
@@ -1132,6 +1169,32 @@ async function handleFeishuSettingsPatch(request, response, session) {
     return draft.feishuSettings
   })
   sendJson(response, 200, { settings: next })
+}
+
+/** 定时任务入口：独立密钥鉴权，不依赖管理员 Cookie，供服务器 crontab 直接调用 */
+async function handleFeishuCron(request, response) {
+  if (!config.feishu.cronSecret) {
+    sendJson(response, 503, { error: '未配置 FEISHU_CRON_SECRET，定时任务不可用' })
+    return
+  }
+  if (String(request.headers['x-cron-secret'] ?? '') !== config.feishu.cronSecret) {
+    sendJson(response, 401, { error: '定时任务密钥无效' })
+    return
+  }
+  const body = await readJson(request).catch(() => ({}))
+  const task = isRecord(body) && typeof body.task === 'string' ? body.task : 'all'
+  if (!['all', 'loan-reminders', 'daily-digest'].includes(task)) {
+    sendJson(response, 400, { error: 'task 必须是 all / loan-reminders / daily-digest' })
+    return
+  }
+  try {
+    const result = await runCronTask(task, { force: isRecord(body) && body.force === true })
+    console.log(`[feishu-cron] task=${task} result=${JSON.stringify(result)}`)
+    sendJson(response, 200, result)
+  } catch (error) {
+    console.error(`[feishu-cron] task=${task} 失败：`, error)
+    sendJson(response, 500, { error: error.message })
+  }
 }
 
 async function handleFeishuTest(request, response) {
@@ -1209,6 +1272,10 @@ async function handleApiRequest(request, response) {
   // 飞书事件推送必须早于会话校验：请求来自飞书服务器，不带 Cookie。
   if (pathname === config.feishu.eventsPath && method === 'POST') {
     return handleFeishuEventPush(request, response)
+  }
+  // 定时任务同样不带 Cookie，用独立密钥鉴权（在 handleFeishuCron 内部完成）
+  if (pathname === '/api/feishu/cron' && method === 'POST') {
+    return handleFeishuCron(request, response)
   }
 
   if (!pathname.startsWith('/api/')) return false

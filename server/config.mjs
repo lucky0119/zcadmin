@@ -30,6 +30,13 @@ export const config = {
     // 内网/反代部署时页面上反射不出正确的公网地址，可用它显式指定（只影响页面展示与提示）
     publicEventsUrl: process.env.FEISHU_PUBLIC_EVENTS_URL || '',
     apiBase: process.env.FEISHU_API_BASE || 'https://open.feishu.cn',
+    // 定时任务（到期提醒 / 待办日报）的独立密钥，不复用管理员会话，便于 cron 直接调用
+    cronSecret: process.env.FEISHU_CRON_SECRET || '',
+    // 管理员姓名：待办日报接收人，运行时从 feishuUserLinks 反查 open_id（也可用 ou_ 开头的 open_id）
+    digestNames: (process.env.FEISHU_DIGEST_NAMES || '')
+      .split(',')
+      .map((item) => item.trim())
+      .filter(Boolean),
   },
 }
 

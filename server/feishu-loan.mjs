@@ -21,6 +21,7 @@ import {
 import { isLendableAsset, localDateKey } from './validation.mjs'
 import { appendAudit } from './audit.mjs'
 import { lookupCpu } from './cpu-score.mjs'
+import { config } from './config.mjs'
 import {
   getFeishuUser,
   replyCard,
@@ -131,8 +132,14 @@ function actions(buttons) {
   return { tag: 'action', actions: buttons }
 }
 
-function button(text, value, type = 'default') {
-  return { tag: 'button', text: { tag: 'plain_text', content: text }, type, value }
+/**
+ * 卡片按钮。传 url 时生成跳转按钮（不回传事件），否则回传 value 给 card.action.trigger。
+ */
+function button(text, value, type = 'default', url = '') {
+  const item = { tag: 'button', text: { tag: 'plain_text', content: text }, type }
+  if (url) item.multi_url = { url, type: 'url' }
+  else item.value = value
+  return item
 }
 
 function card({ title, template = 'blue', elements }) {
@@ -196,6 +203,61 @@ function assetRow(asset, index, buttonText, buttonValue, buttonType = 'primary',
   }
 }
 
+/** 「查 编号 / 查 型号」的单台详情卡：一台设备一屏看全，按当前状态给唯一主按钮 */
+function assetDetailCard(asset, userName = '') {
+  const model = shortText(asset.brandModel, 50)
+  const values = [
+    `**${model || asset.name}**`,
+    `<font color='grey'>${model ? asset.name : '未登记名称'}</font>`,
+    `资产编号：**${asset.id}**`,
+    `分类：${shortText(asset.category) || '—'}　状态：**${shortText(asset.status) || '—'}**`,
+    `CPU 性能：${cpuPerformanceText(asset)}`,
+    `领用人：${shortText(asset.borrower) || '<font color="grey">无</font>'}`,
+    `借出日期：${shortText(asset.loanDate) || '—'}　应还日期：${shortText(asset.dueDate) || '—'}`,
+    `采购日期：${shortText(asset.purchaseDate) || '—'}　金额：${asset.price === undefined || asset.price === '' ? '—' : `¥${asset.price}`}`,
+    `位置：${shortText(asset.location) || '—'}　管理员：${shortText(asset.owner) || '—'}`,
+  ]
+  const notes = shortText(asset.notes, 100)
+  if (notes) values.push(`<font color='orange'>备注：${notes}</font>`)
+
+  const lendable = isLendableAsset(asset)
+  const mine =
+    !lendable &&
+    Boolean(asset.borrower) &&
+    asset.returned !== true &&
+    asset.borrower === userName
+  const primary = lendable
+    ? button('申请这台', { action: 'pick', assetId: asset.id }, 'primary')
+    : mine
+      ? button('确认归还', { action: 'confirmReturn', assetId: asset.id }, 'primary')
+      : button('查看可领用设备', { action: 'list' }, 'primary')
+
+  return card({
+    title: `资产详情 · ${asset.id}`,
+    template: lendable ? 'blue' : 'grey',
+    elements: [
+      md(values.join('\n')),
+      hr(),
+      actions([primary, button('返回可领用列表', { action: 'list' })]),
+      note(lendable ? '这台设备当前可领用，点击申请后等待管理员审批。' : '如需借用其它设备，可点「返回可领用列表」。'),
+    ],
+  })
+}
+
+/** 详情查询：编号完全一致优先，其次走与普通搜索相同的打分规则 */
+function detailCardFor(state, keyword, userName = '') {
+  const needle = normalizeSearchText(keyword)
+  const exact = state.assets.find((asset) => normalizeSearchText(asset.id) === needle)
+  const matched = exact ? [exact] : matchAssetsByKeyword(listSearchable(state), keyword)
+  if (!matched.length) {
+    return errorCard(`没有找到「${keyword}」对应的设备。可以发「借」查看全部可领用设备。`)
+  }
+  if (matched.length > 1) {
+    return searchResultCard(matched, keyword, '资产查询', '', maxListSize(state))
+  }
+  return assetDetailCard(matched[0], userName)
+}
+
 function helpCard(siteTitle, name) {
   return card({
     title: `${siteTitle} · 资产领用`,
@@ -206,6 +268,7 @@ function helpCard(siteTitle, name) {
         [
           '**「借」** 查看可领用设备',
           '**「借 惠普」** 按型号搜索（模糊匹配）',
+          '**「查 A-012」** 查看单台设备详情',
           '**「我的」** 查看并归还',
         ].join('\n'),
       ),
@@ -734,6 +797,14 @@ function classifyText(text) {
   if (MINE_WORDS.some((word) => cleaned === word || cleaned.startsWith(`${word} `))) {
     return { action: 'mine' }
   }
+  // 「查 A-001」「查联想」查单台详情；「查我的」等同「我的」，避免把指令当关键词
+  const detailTarget = cleaned.match(/^(查一下|查询|详情|资产|查看|查|info|detail)\s*(.+)$/)
+  if (detailTarget) {
+    const keyword = detailTarget[2].trim()
+    if (LIST_WORDS.includes(keyword)) return { action: 'list' }
+    if (MINE_WORDS.includes(keyword)) return { action: 'mine' }
+    if (keyword) return { action: 'detail', keyword }
+  }
   const target = cleaned.match(/^(?:借|借用|领用|申请|领)\s*(.+)$/)
   if (target) {
     const keyword = target[1].trim()
@@ -777,6 +848,8 @@ async function handleMessage(evt) {
     nextCard = helpCard(siteTitle, user.name)
   } else if (intent.action === 'mine') {
     nextCard = myLoansCard(findMine(state, user), user.name)
+  } else if (intent.action === 'detail') {
+    nextCard = detailCardFor(state, intent.keyword, user.name)
   } else if (intent.action === 'search') {
     nextCard =
       searchCardFor(state, intent.keyword, siteTitle, user.name) ??
@@ -1063,4 +1136,305 @@ export async function sendFeishuTestCard(openId) {
     }),
   )
   return true
+}
+
+// ---- 定时提醒 / 待办日报 ----
+
+function parseDateKey(value) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value ?? ''))
+  if (!match) return null
+  const ts = Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]))
+  return Number.isNaN(ts) ? null : ts
+}
+
+/** 应还日期距今天数：负数=已逾期，0=今天到期 */
+function daysUntil(dateKey, todayKey = localDateKey()) {
+  const due = parseDateKey(dateKey)
+  const today = parseDateKey(todayKey)
+  if (due === null || today === null) return null
+  return Math.round((due - today) / 86400000)
+}
+
+function reminderDaysBefore(state) {
+  const value = Number(state?.feishuSettings?.reminderDaysBefore)
+  return Number.isInteger(value) && value >= 0 && value <= 30 ? value : 1
+}
+
+/** 真正占用中的设备：有领用人、未归还、且应还日期合法 */
+function activeLoans(state) {
+  return (state.assets ?? []).filter((asset) => {
+    if (asset.returned === true) return false
+    if (!String(asset.borrower ?? '').trim()) return false
+    return daysUntil(asset.dueDate) !== null
+  })
+}
+
+/** 优先用借出时记下的 open_id；历史数据按姓名在绑定表里反查 */
+function openIdForLoan(state, asset) {
+  if (asset.feishuOpenId) return asset.feishuOpenId
+  const name = String(asset.borrower ?? '').trim()
+  if (!name) return ''
+  const hit = Object.entries(state.feishuUserLinks ?? {}).find(
+    ([, link]) => String(link?.name ?? '').trim() === name,
+  )
+  return hit?.[0] ?? ''
+}
+
+function dueText(left) {
+  if (left < 0) return `<font color='red'>逾期 ${-left} 天</font>`
+  if (left === 0) return `<font color='orange'>今天到期</font>`
+  return `还有 ${left} 天`
+}
+
+function reminderCard(items) {
+  const overdue = items.filter((item) => item.left < 0).length
+  const elements = [
+    md(
+      overdue
+        ? `你借用的设备里有 **${overdue} 台已逾期**，请尽快归还：`
+        : '你借用的设备快到归还日期了：',
+    ),
+    hr(),
+    ...items.map(({ asset, left }, index) =>
+      assetRow(
+        asset,
+        index,
+        left < 0 ? '立即归还' : '归还',
+        { action: 'confirmReturn', assetId: asset.id },
+        left < 0 ? 'danger' : 'primary',
+        `应还：${asset.dueDate} · ${dueText(left)}`,
+      ),
+    ),
+    actions([button('查看我的借用', { action: 'mine' })]),
+    note('点击「归还」后请到资产管理处交回实物，完成核销。'),
+  ]
+  return card({
+    title: overdue ? '资产归还提醒 · 已逾期' : '资产归还提醒',
+    template: overdue ? 'orange' : 'blue',
+    elements,
+  })
+}
+
+function adminSiteUrl() {
+  try {
+    if (config.feishu.publicEventsUrl) return new URL(config.feishu.publicEventsUrl).origin
+  } catch {
+    // 配置不是合法 URL 时不放跳转按钮，不影响统计文本
+  }
+  return ''
+}
+
+function digestCard({ today, pending, dueSoon, overdue }) {
+  const elements = [
+    md(
+      [
+        `**待审批 ${pending.length} 单**　**即将到期 ${dueSoon.length} 台**　**逾期 ${overdue.length} 台**`,
+      ].join('\n'),
+    ),
+  ]
+  const block = (title, rows) => {
+    if (!rows.length) return
+    elements.push(hr(), md(`**${title}**\n${rows.join('\n')}`))
+  }
+  block(
+    '待审批申请',
+    pending
+      .slice(0, 5)
+      .map((item) => `· ${item.borrower} 申请 ${item.assetName}（${item.dueDate} 应还）`)
+      .concat(pending.length > 5 ? `…另有 ${pending.length - 5} 单` : []),
+  )
+  block(
+    '逾期未还',
+    overdue
+      .slice(0, 5)
+      .map((item) => `· ${item.borrower} · ${item.name}（逾期 ${-daysUntil(item.dueDate)} 天）`)
+      .concat(overdue.length > 5 ? `…另有 ${overdue.length - 5} 台` : []),
+  )
+  block(
+    '即将到期',
+    dueSoon
+      .slice(0, 5)
+      .map((item) => `· ${item.borrower} · ${item.name}（${item.dueDate} 到期）`)
+      .concat(dueSoon.length > 5 ? `…另有 ${dueSoon.length - 5} 台` : []),
+  )
+  elements.push(hr())
+  const siteUrl = adminSiteUrl()
+  if (siteUrl) elements.push(actions([button('打开资产管理后台', null, 'primary', siteUrl)]))
+  elements.push(note('提醒提前天数与接收人可在「飞书设置」里调整。'))
+  return card({
+    title: `资产待办日报 · ${today}`,
+    template: overdue.length ? 'orange' : 'blue',
+    elements,
+  })
+}
+
+/** 接收人按姓名配置：自动从绑定表反查 open_id，也可直接填 ou_ 开头的 open_id */
+function resolveRecipients(state) {
+  const configured = [
+    ...(state.feishuSettings?.digestRecipients ?? []),
+    ...(config.feishu.digestNames ?? []),
+  ]
+  const links = state.feishuUserLinks ?? {}
+  const resolved = []
+  const missing = []
+  for (const entry of configured) {
+    const name = String(entry ?? '').trim()
+    if (!name) continue
+    let openId = name.startsWith('ou_') ? name : ''
+    if (!openId) {
+      const hit = Object.entries(links).find(
+        ([, link]) => String(link?.name ?? '').trim() === name,
+      )
+      openId = hit?.[0] ?? ''
+    }
+    if (!openId) {
+      if (!missing.includes(name)) missing.push(name)
+      continue
+    }
+    if (!resolved.some((item) => item.openId === openId)) resolved.push({ name, openId })
+  }
+  return { resolved, missing }
+}
+
+/** 按天幂等：同一天重复触发不重复轰炸；force=true 供手工补发 */
+function alreadyRan(settings, key, today) {
+  return settings?.lastCronRuns?.[key] === today
+}
+
+async function markCronRun(task, today) {
+  const key = task === 'loan-reminders' ? 'reminders' : 'digest'
+  await mutateState((draft) => {
+    draft.feishuSettings ??= {}
+    draft.feishuSettings.lastCronRuns ??= {}
+    draft.feishuSettings.lastCronRuns[key] = today
+  })
+}
+
+/**
+ * 到期归还提醒：按 open_id 聚合后一人一张卡，避免一人借 5 台收 5 条。
+ * 只提醒真正占用中的设备（有领用人、未归还、应还日期合法）。
+ */
+export async function runLoanReminders(options = {}) {
+  const current = await readStoredState()
+  const state = current.state
+  const settings = state.feishuSettings ?? {}
+  const today = localDateKey()
+  const key = 'reminders'
+  if (!options.force && alreadyRan(settings, key, today)) {
+    return { task: 'loan-reminders', sent: 0, skipped: true, reason: '今日已推送', today }
+  }
+
+  const threshold = reminderDaysBefore(state)
+  const groups = new Map()
+  let unresolved = 0
+  for (const asset of activeLoans(state)) {
+    const left = daysUntil(asset.dueDate, today)
+    if (left === null || left > threshold) continue
+    const openId = openIdForLoan(state, asset)
+    if (!openId) {
+      unresolved += 1
+      continue
+    }
+    if (!groups.has(openId)) groups.set(openId, [])
+    groups.get(openId).push({ asset, left })
+  }
+
+  const errors = []
+  let sent = 0
+  for (const [openId, items] of groups) {
+    try {
+      await sendCardToOpenId(openId, reminderCard(items))
+      sent += 1
+    } catch (error) {
+      errors.push(`open_id …${openId.slice(-6)}：${error.message}`)
+    }
+  }
+  await markCronRun('loan-reminders', today)
+  return {
+    task: 'loan-reminders',
+    today,
+    sent,
+    recipients: groups.size,
+    overdue: [...groups.values()].flat().filter((item) => item.left < 0).length,
+    dueSoon: [...groups.values()].flat().filter((item) => item.left >= 0).length,
+    unresolved,
+    errors,
+  }
+}
+
+/** 管理员每日待办：待审批 / 即将到期 / 逾期三件套，按姓名配置接收人 */
+export async function runDailyDigest(options = {}) {
+  const current = await readStoredState()
+  const state = current.state
+  const settings = state.feishuSettings ?? {}
+  const today = localDateKey()
+  if (!options.force && alreadyRan(settings, 'digest', today)) {
+    return { task: 'daily-digest', sent: 0, skipped: true, reason: '今日已推送', today }
+  }
+  if (settings.digestEnabled === false) {
+    return { task: 'daily-digest', sent: 0, skipped: true, reason: '待办日报已关闭', today }
+  }
+
+  const threshold = reminderDaysBefore(state)
+  const loans = activeLoans(state)
+  const counts = {
+    pending: (state.loanRequests ?? []).filter((item) => item.status === '待审批').length,
+    dueSoon: loans.filter((item) => {
+      const left = daysUntil(item.dueDate, today)
+      return left !== null && left >= 0 && left <= threshold
+    }).length,
+    overdue: loans.filter((item) => {
+      const left = daysUntil(item.dueDate, today)
+      return left !== null && left < 0
+    }).length,
+  }
+  const { resolved, missing } = resolveRecipients(state)
+  if (!resolved.length) {
+    return {
+      task: 'daily-digest',
+      today,
+      sent: 0,
+      skipped: true,
+      reason: '没有可解析的接收人（请先让管理员跟机器人说一次话）',
+      counts,
+      missing,
+    }
+  }
+
+  const body = digestCard({
+    today,
+    pending: (state.loanRequests ?? []).filter((item) => item.status === '待审批'),
+    dueSoon: loans.filter((item) => {
+      const left = daysUntil(item.dueDate, today)
+      return left !== null && left >= 0 && left <= threshold
+    }),
+    overdue: loans.filter((item) => {
+      const left = daysUntil(item.dueDate, today)
+      return left !== null && left < 0
+    }),
+  })
+  const errors = []
+  let sent = 0
+  for (const { openId } of resolved) {
+    try {
+      await sendCardToOpenId(openId, body)
+      sent += 1
+    } catch (error) {
+      errors.push(`open_id …${openId.slice(-6)}：${error.message}`)
+    }
+  }
+  await markCronRun('daily-digest', today)
+  return { task: 'daily-digest', today, sent, counts, recipients: resolved.map((r) => r.name), missing, errors }
+}
+
+/** cron 接口统一入口：task=all 时先提醒借用人，再给管理员发日报 */
+export async function runCronTask(task, options = {}) {
+  if (task === 'loan-reminders') return runLoanReminders(options)
+  if (task === 'daily-digest') return runDailyDigest(options)
+  if (task === 'all') {
+    const reminders = await runLoanReminders(options)
+    const digest = await runDailyDigest(options)
+    return { task: 'all', reminders, digest }
+  }
+  throw new Error(`未知的定时任务：${task}`)
 }

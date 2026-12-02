@@ -4,6 +4,13 @@ export interface FeishuRuntimeSettings {
   enabled: boolean
   notifyOnReview: boolean
   maxListSize: number
+  /** 管理员每日待办日报开关 */
+  digestEnabled: boolean
+  /** 到期前多少天开始提醒（0 = 到期当天） */
+  reminderDaysBefore: number
+  /** 待办日报接收人：姓名或 ou_ 开头的 open_id */
+  digestRecipients: string[]
+  lastCronRuns?: { reminders?: string; digest?: string }
 }
 
 export interface FeishuBoundUser {

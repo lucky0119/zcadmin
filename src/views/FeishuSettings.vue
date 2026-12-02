@@ -8,7 +8,14 @@ const saving = ref(false)
 const testing = ref(false)
 const sendingTo = ref('')
 const status = ref<FeishuStatus | null>(null)
-const draft = ref({ enabled: true, notifyOnReview: true, maxListSize: 8 })
+const draft = ref({
+  enabled: true,
+  notifyOnReview: true,
+  maxListSize: 8,
+  digestEnabled: true,
+  reminderDaysBefore: 1,
+  digestRecipients: [] as string[],
+})
 
 const configured = computed(() => status.value?.configured === true)
 const verified = computed(
@@ -20,9 +27,20 @@ const dirty = computed(() => {
   return (
     current.enabled !== draft.value.enabled ||
     current.notifyOnReview !== draft.value.notifyOnReview ||
-    current.maxListSize !== draft.value.maxListSize
+    current.maxListSize !== draft.value.maxListSize ||
+    current.digestEnabled !== draft.value.digestEnabled ||
+    current.reminderDaysBefore !== draft.value.reminderDaysBefore ||
+    JSON.stringify(current.digestRecipients) !== JSON.stringify(draft.value.digestRecipients)
   )
 })
+
+/** 接收人下拉：用已绑定用户的姓名，不必抄 open_id */
+const recipientOptions = computed(() =>
+  (status.value?.boundUsers ?? [])
+    .map((item) => item.name)
+    .filter((name) => name && !draft.value.digestRecipients.includes(name))
+    .map((name) => ({ value: name, label: name })),
+)
 
 const columns = [
   { title: '姓名', dataIndex: 'name', key: 'name', width: 140 },
@@ -341,6 +359,47 @@ onMounted(load)
         </a-col>
       </a-row>
 
+      <a-row :gutter="16" style="margin-top: 4px">
+        <a-col :xs="24" :sm="8">
+          <a-form-item label="管理员待办日报">
+            <a-switch v-model:checked="draft.digestEnabled" />
+            <span class="feishu-hint">每天推送待审批、即将到期、逾期统计</span>
+          </a-form-item>
+        </a-col>
+        <a-col :xs="24" :sm="8">
+          <a-form-item label="提前提醒天数">
+            <a-input-number
+              v-model:value="draft.reminderDaysBefore"
+              :min="0"
+              :max="30"
+              style="width: 100%"
+            />
+            <span class="feishu-hint">到期前 N 天开始私信提醒借用人</span>
+          </a-form-item>
+        </a-col>
+        <a-col :xs="24" :sm="8">
+          <a-form-item label="日报接收人">
+            <a-select
+              v-model:value="draft.digestRecipients"
+              mode="tags"
+              :options="recipientOptions"
+              placeholder="输入姓名后回车"
+              style="width: 100%"
+            />
+            <span class="feishu-hint">按姓名配置，对方跟机器人说过话后自动生效</span>
+          </a-form-item>
+        </a-col>
+      </a-row>
+      <a-alert
+        v-if="status?.settings.lastCronRuns?.reminders || status?.settings.lastCronRuns?.digest"
+        type="info"
+        show-icon
+        banner
+        style="margin-bottom: 12px"
+        message="定时任务运行状态"
+        :description="`最近到期提醒：${status?.settings.lastCronRuns?.reminders || '未执行'}；最近待办日报：${status?.settings.lastCronRuns?.digest || '未执行'}。定时任务由服务器 crontab 每天触发。`"
+      />
+
       <a-space>
         <a-button type="primary" :loading="saving" :disabled="!dirty" @click="save">
           保存飞书设置
@@ -360,6 +419,7 @@ onMounted(load)
     </a-typography-paragraph>
     <a-descriptions :column="1" size="small" bordered>
       <a-descriptions-item label="借">查看可领用设备，点按钮选归还日期后直接提交申请</a-descriptions-item>
+      <a-descriptions-item label="查 A-012">查看单台设备详情：型号、CPU 性能、状态、领用人、应还日期、位置等</a-descriptions-item>
       <a-descriptions-item label="借 A-012">按资产编号或名称定位某一台设备</a-descriptions-item>
       <a-descriptions-item label="我的">查看自己借用中的设备，一键归还</a-descriptions-item>
       <a-descriptions-item label="我是 张三">登记/修改自己的姓名（审批单上的领用人）</a-descriptions-item>
