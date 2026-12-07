@@ -1,0 +1,105 @@
+:root {
+  --vp-c-brand-1: #6858d6;
+  --vp-c-brand-2: #5848cf;
+  --vp-c-brand-3: #4b3db8;
+  --vp-c-brand-soft: rgba(104, 88, 214, 0.14);
+  --vp-home-hero-name-color: transparent;
+  --vp-home-hero-name-background: linear-gradient(120deg, #6858d6, #a78bfa);
+  --vp-home-hero-image-background-image: linear-gradient(135deg, #efeaff 0%, #e8f4ff 100%);
+}
+
+.dark {
+  --vp-c-brand-1: #a78bfa;
+  --vp-c-brand-2: #9278f0;
+  --vp-c-brand-3: #8066e0;
+}
+
+/* 底部备案号：固定在视口底部，单行居中显示 */
+.VPContent {
+  min-height: calc(100vh - 200px);
+}
+
+body {
+  padding-bottom: 44px;
+}
+
+.VPFooter {
+  position: fixed !important;
+  z-index: 20 !important;
+  right: 0 !important;
+  bottom: 0 !important;
+  left: 0 !important;
+  border-top: 1px solid var(--vp-c-divider) !important;
+  background: var(--vp-c-bg) !important;
+  padding: 10px 24px !important;
+}
+
+.VPFooter .container {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  line-height: 1.6;
+}
+
+.VPFooter .message,
+.VPFooter .copyright {
+  margin: 0;
+  text-align: center;
+}
+
+.VPFooter .message a {
+  color: var(--vp-c-text-2);
+  text-decoration: none;
+}
+
+.VPFooter .message a:hover {
+  color: var(--vp-c-brand-1);
+  text-decoration: underline;
+}
+
+/* 故事卡片墙 */
+.story-wall {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 16px;
+  margin-top: 24px;
+}
+
+.story-card {
+  display: block;
+  padding: 20px 22px;
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 16px;
+  background: var(--vp-c-bg-soft);
+  color: var(--vp-c-text-1);
+  text-decoration: none;
+  transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+}
+
+.story-card:hover {
+  transform: translateY(-3px);
+  border-color: var(--vp-c-brand-1);
+  box-shadow: 0 12px 28px rgba(104, 88, 214, 0.14);
+}
+
+.story-card h3 {
+  margin: 0 0 6px;
+  font-size: 17px;
+  color: var(--vp-c-text-1);
+}
+
+.story-card p {
+  margin: 0;
+  font-size: 14px;
+  color: var(--vp-c-text-2);
+}
+
+.story-card time {
+  display: block;
+  margin-top: 12px;
+  font-size: 12px;
+  color: var(--vp-c-text-3);
+}
