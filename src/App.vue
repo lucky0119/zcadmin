@@ -4,6 +4,9 @@ import { RouterView } from 'vue-router'
 import { message, theme as antTheme } from 'ant-design-vue'
 import zhCN from 'ant-design-vue/es/locale/zh_CN'
 import { displayPreferences, sitePreferences, sitePreferencesApi } from './services/settingsApi'
+import DesktopTitleBar from './components/DesktopTitleBar.vue'
+
+const isDesktop = Boolean((window as unknown as { desktopApi?: unknown }).desktopApi)
 
 const themeConfig = computed(() => ({
   algorithm: displayPreferences.theme === 'dark' ? antTheme.darkAlgorithm : antTheme.defaultAlgorithm,
@@ -27,6 +30,7 @@ watchEffect(() => {
 <template>
   <a-config-provider :locale="zhCN" :theme="themeConfig" :component-size="displayPreferences.density === 'compact' ? 'small' : 'middle'">
     <a-app :class="{ 'dark-theme': displayPreferences.theme === 'dark' }">
+      <DesktopTitleBar v-if="isDesktop" />
       <RouterView />
     </a-app>
   </a-config-provider>

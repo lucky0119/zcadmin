@@ -137,7 +137,7 @@ onMounted(ws.loadData)
       </a-layout-content>
 
       <a-layout-footer class="app-footer">
-        <div>{{ ws.sitePreferences.siteTitle }} · IT 资产管理系统</div>
+        <div>资产管理系统</div>
         <a
           class="beian-link"
           href="https://beian.miit.gov.cn/"

@@ -1,0 +1,82 @@
+{
+  "name": "zcadmin-desktop",
+  "version": "1.0.0",
+  "private": true,
+  "type": "commonjs",
+  "main": "main.cjs",
+  "description": "资产管理系统桌面版",
+  "author": "onebai",
+  "scripts": {
+    "start": "electron .",
+    "dist:win": "electron-builder --win portable --x64",
+    "dist:linux": "electron-builder --linux AppImage",
+    "dist:all": "electron-builder --win portable --linux AppImage"
+  },
+  "devDependencies": {
+    "electron": "^38.1.0",
+    "electron-builder": "^26.0.12"
+  },
+  "build": {
+    "appId": "com.onebai.zcadmin.desktop",
+    "productName": "资产管理系统",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "main.cjs",
+      "preload.cjs",
+      "icon.png"
+    ],
+    "extraResources": [
+      {
+        "from": "../dist",
+        "to": "dist"
+      },
+      {
+        "from": "../server",
+        "to": "server",
+        "filter": [
+          "*.mjs",
+          "!index.node-test.mjs"
+        ]
+      },
+      {
+        "from": "node_modules",
+        "to": "node_modules",
+        "filter": [
+          "mysql2/**",
+          "aws-ssl-profiles/**",
+          "generate-function/**",
+          "iconv-lite/**",
+          "is-property/**",
+          "long/**",
+          "lru.min/**",
+          "safer-buffer/**",
+          "sql-escaper/**"
+        ]
+      }
+    ],
+    "win": {
+      "target": [
+        "portable"
+      ],
+      "artifactName": "资产管理系统-${version}-portable.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "language": "2052"
+    },
+    "linux": {
+      "target": [
+        "AppImage"
+      ],
+      "category": "Office",
+      "artifactName": "zcadmin-${version}-x86_64.AppImage"
+    }
+  },
+  "dependencies": {
+    "mysql2": "^3.26.0"
+  }
+}

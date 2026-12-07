@@ -1032,6 +1032,11 @@ select {
 }
 
 .app-footer {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  white-space: nowrap;
   padding: 14px 24px;
   color: #8a8d9d;
   font-size: 12px;
@@ -1040,7 +1045,6 @@ select {
 
 .beian-link {
   display: inline-block;
-  margin-top: 4px;
   color: inherit;
   text-decoration: none;
 }
@@ -1261,6 +1265,10 @@ select {
 }
 
 .login-footer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
   margin-top: 22px;
   color: #85889a;
   font-size: 12px;
