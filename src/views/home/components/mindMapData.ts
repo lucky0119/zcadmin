@@ -16,15 +16,21 @@ export const cnTree: MindNodeData[] = [
     children: [
       {
         label: '编码结构',
-        detail: '大类 → 中类 → 数字子类 → 设备码 → 标识 → 年月',
+        detail: '大类 → 中类 → 数字子类 → 设备码 → MAC 后两位 → 采购年月',
         tone: 'purple',
         children: [
           { label: '大类字母', detail: 'Y 硬件 / R 软件', tone: 'gray' },
           { label: '中类字母', detail: 'B 办公 / W 网络 / F 服务器', tone: 'gray' },
           { label: '数字子类', detail: '0 电脑 / 1 其他电子 / 2 非电子', tone: 'gray' },
           { label: '设备码', detail: '01 / 02 / 03…', tone: 'gray' },
-          { label: '设备标识', detail: 'MAC / SN 后两位', tone: 'gray' },
-          { label: '采购年月', detail: 'YYMM，如 2403', tone: 'gray' },
+          {
+            label: 'MAC 后两位',
+            detail: '设备标识',
+            tone: 'gray',
+            children: [
+              { label: '采购年月', detail: 'YYMM，如 2403', tone: 'gray' },
+            ],
+          },
         ],
       },
       {
@@ -39,8 +45,22 @@ export const cnTree: MindNodeData[] = [
                 label: '0 电脑设备',
                 tone: 'gray',
                 children: [
-                  { label: '01 台式电脑', detail: 'MAC 后两位', tone: 'amber' },
-                  { label: '02 笔记本电脑', detail: '序列号后两位', tone: 'amber' },
+                  {
+                    label: '01 台式电脑',
+                    detail: 'MAC 后两位',
+                    tone: 'amber',
+                    children: [
+                      { label: '采购年月', detail: 'YYMM，如 2403', tone: 'gray' },
+                    ],
+                  },
+                  {
+                    label: '02 笔记本电脑',
+                    detail: '序列号后两位',
+                    tone: 'amber',
+                    children: [
+                      { label: '采购年月', detail: 'YYMM，如 2403', tone: 'gray' },
+                    ],
+                  },
                 ],
               },
               {
@@ -52,8 +72,18 @@ export const cnTree: MindNodeData[] = [
                     label: '显示器 / 打印机',
                     detail: '键盘鼠标 / U 盘 / 移动硬盘',
                     tone: 'amber',
+                    children: [
+                      { label: '采购年月', detail: 'YYMM，如 2403', tone: 'gray' },
+                    ],
                   },
-                  { label: '标识段', detail: '序列号后两位', tone: 'amber' },
+                  {
+                    label: '标识段',
+                    detail: '序列号后两位',
+                    tone: 'amber',
+                    children: [
+                      { label: '采购年月', detail: 'YYMM，如 2403', tone: 'gray' },
+                    ],
+                  },
                 ],
               },
             ],
@@ -87,9 +117,30 @@ export const cnTree: MindNodeData[] = [
         label: '软件资产 R',
         tone: 'teal',
         children: [
-          { label: 'O 办公软件', detail: '办公套件 / 邮件系统 · 授权号后两位', tone: 'amber' },
-          { label: 'D 设计软件', detail: '平面设计 / 三维建模 / 视频剪辑 · 授权号后两位', tone: 'amber' },
-          { label: 'T 工具软件', detail: '开发工具 / 安全工具 / 运维工具 · 授权号后两位', tone: 'amber' },
+          {
+            label: 'O 办公软件',
+            detail: '办公套件 / 邮件系统 · 授权号后两位',
+            tone: 'amber',
+            children: [
+              { label: '采购年月', detail: 'YYMM，如 2403', tone: 'gray' },
+            ],
+          },
+          {
+            label: 'D 设计软件',
+            detail: '平面设计 / 三维建模 / 视频剪辑 · 授权号后两位',
+            tone: 'amber',
+            children: [
+              { label: '采购年月', detail: 'YYMM，如 2403', tone: 'gray' },
+            ],
+          },
+          {
+            label: 'T 工具软件',
+            detail: '开发工具 / 安全工具 / 运维工具 · 授权号后两位',
+            tone: 'amber',
+            children: [
+              { label: '采购年月', detail: 'YYMM，如 2403', tone: 'gray' },
+            ],
+          },
         ],
       },
     ],
@@ -105,15 +156,21 @@ export const enTree: MindNodeData[] = [
     children: [
       {
         label: 'Structure',
-        detail: 'Major → Middle → Subclass → Code → ID → Purchase YYMM',
+        detail: 'Major → Middle → Subclass → Code → MAC last 2 → Purchase YYMM',
         tone: 'purple',
         children: [
           { label: 'Major', detail: 'H Hardware / SW Software', tone: 'gray' },
           { label: 'Middle', detail: 'O Office / N Network / S Server', tone: 'gray' },
           { label: 'Subclass', detail: '0 / 1 / 2', tone: 'gray' },
           { label: 'Device code', detail: '01 / 02 / 03…', tone: 'gray' },
-          { label: 'ID segment', detail: 'MAC / SN last 2', tone: 'gray' },
-          { label: 'Purchase YYMM', detail: 'e.g. 2403', tone: 'gray' },
+          {
+            label: 'MAC last 2',
+            detail: 'ID segment',
+            tone: 'gray',
+            children: [
+              { label: 'Purchase YYMM', detail: 'e.g. 2403', tone: 'gray' },
+            ],
+          },
         ],
       },
       {
@@ -128,8 +185,22 @@ export const enTree: MindNodeData[] = [
                 label: '0 Computer equipment',
                 tone: 'gray',
                 children: [
-                  { label: '01 Desktop', detail: 'MAC last 2', tone: 'amber' },
-                  { label: '02 Laptop', detail: 'SN last 2', tone: 'amber' },
+                  {
+                    label: '01 Desktop',
+                    detail: 'MAC last 2',
+                    tone: 'amber',
+                    children: [
+                      { label: 'Purchase YYMM', detail: 'e.g. 2403', tone: 'gray' },
+                    ],
+                  },
+                  {
+                    label: '02 Laptop',
+                    detail: 'SN last 2',
+                    tone: 'amber',
+                    children: [
+                      { label: 'Purchase YYMM', detail: 'e.g. 2403', tone: 'gray' },
+                    ],
+                  },
                 ],
               },
               {
@@ -141,8 +212,18 @@ export const enTree: MindNodeData[] = [
                     label: 'Monitor / Printer',
                     detail: 'Keyboard & mouse / USB / HDD',
                     tone: 'amber',
+                    children: [
+                      { label: 'Purchase YYMM', detail: 'e.g. 2403', tone: 'gray' },
+                    ],
                   },
-                  { label: 'ID segment', detail: 'SN last 2', tone: 'amber' },
+                  {
+                    label: 'ID segment',
+                    detail: 'SN last 2',
+                    tone: 'amber',
+                    children: [
+                      { label: 'Purchase YYMM', detail: 'e.g. 2403', tone: 'gray' },
+                    ],
+                  },
                 ],
               },
             ],
@@ -176,9 +257,30 @@ export const enTree: MindNodeData[] = [
         label: 'Software SW',
         tone: 'teal',
         children: [
-          { label: 'O Office software', detail: 'Suite / Mail · License No. last 2', tone: 'amber' },
-          { label: 'D Design software', detail: 'Graphic / 3D / Video · License No. last 2', tone: 'amber' },
-          { label: 'T Utility software', detail: 'Dev / Security / Ops · License No. last 2', tone: 'amber' },
+          {
+            label: 'O Office software',
+            detail: 'Suite / Mail · License No. last 2',
+            tone: 'amber',
+            children: [
+              { label: 'Purchase YYMM', detail: 'e.g. 2403', tone: 'gray' },
+            ],
+          },
+          {
+            label: 'D Design software',
+            detail: 'Graphic / 3D / Video · License No. last 2',
+            tone: 'amber',
+            children: [
+              { label: 'Purchase YYMM', detail: 'e.g. 2403', tone: 'gray' },
+            ],
+          },
+          {
+            label: 'T Utility software',
+            detail: 'Dev / Security / Ops · License No. last 2',
+            tone: 'amber',
+            children: [
+              { label: 'Purchase YYMM', detail: 'e.g. 2403', tone: 'gray' },
+            ],
+          },
         ],
       },
     ],

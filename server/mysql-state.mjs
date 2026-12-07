@@ -53,38 +53,55 @@ function getPool() {
   return pool
 }
 
+async function tableExists(connectionPool, tableName) {
+  const [rows] = await connectionPool.query(
+    'SELECT COUNT(*) AS total FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = ?',
+    [tableName],
+  )
+  return Number(rows[0]?.total) > 0
+}
+
 async function ensureOperationalTables() {
   if (!operationalTables) {
     operationalTables = (async () => {
       const connectionPool = getPool()
-      await connectionPool.query(`
-        CREATE TABLE IF NOT EXISTS ${tables.sessions} (
-          token_hash CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL PRIMARY KEY,
-          username VARCHAR(100) NOT NULL,
-          role VARCHAR(20) NOT NULL,
-          expires_at BIGINT UNSIGNED NOT NULL,
-          INDEX idx_zcadmin_sessions_username (username),
-          INDEX idx_zcadmin_sessions_expiry (expires_at)
-        ) ENGINE=InnoDB
-      `)
-      await connectionPool.query(`
-        CREATE TABLE IF NOT EXISTS ${tables.feishuEvents} (
-          event_key VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL PRIMARY KEY,
-          owner_token CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
-          status VARCHAR(16) NOT NULL,
-          lease_until BIGINT UNSIGNED NOT NULL,
-          expires_at BIGINT UNSIGNED NOT NULL,
-          INDEX idx_zcadmin_feishu_events_expiry (expires_at)
-        ) ENGINE=InnoDB
-      `)
-      await connectionPool.query(`
-        CREATE TABLE IF NOT EXISTS ${tables.auditArchive} (
-          audit_id VARCHAR(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL PRIMARY KEY,
-          event_at DATETIME(3) NOT NULL,
-          audit_json JSON NOT NULL,
-          INDEX idx_zcadmin_audit_archive_event_at (event_at)
-        ) ENGINE=InnoDB
-      `)
+
+      if (!(await tableExists(connectionPool, tables.sessions))) {
+        await connectionPool.query(`
+          CREATE TABLE IF NOT EXISTS ${tables.sessions} (
+            token_hash CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL PRIMARY KEY,
+            username VARCHAR(100) NOT NULL,
+            role VARCHAR(20) NOT NULL,
+            expires_at BIGINT UNSIGNED NOT NULL,
+            INDEX idx_zcadmin_sessions_username (username),
+            INDEX idx_zcadmin_sessions_expiry (expires_at)
+          ) ENGINE=InnoDB
+        `)
+      }
+
+      if (!(await tableExists(connectionPool, tables.feishuEvents))) {
+        await connectionPool.query(`
+          CREATE TABLE IF NOT EXISTS ${tables.feishuEvents} (
+            event_key VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL PRIMARY KEY,
+            owner_token CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+            status VARCHAR(16) NOT NULL,
+            lease_until BIGINT UNSIGNED NOT NULL,
+            expires_at BIGINT UNSIGNED NOT NULL,
+            INDEX idx_zcadmin_feishu_events_expiry (expires_at)
+          ) ENGINE=InnoDB
+        `)
+      }
+
+      if (!(await tableExists(connectionPool, tables.auditArchive))) {
+        await connectionPool.query(`
+          CREATE TABLE IF NOT EXISTS ${tables.auditArchive} (
+            audit_id VARCHAR(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL PRIMARY KEY,
+            event_at DATETIME(3) NOT NULL,
+            audit_json JSON NOT NULL,
+            INDEX idx_zcadmin_audit_archive_event_at (event_at)
+          ) ENGINE=InnoDB
+        `)
+      }
     })().catch((error) => {
       operationalTables = undefined
       throw error
@@ -184,32 +201,41 @@ async function readLegacyState(connection, defaultState, readLegacyFile) {
 async function setupTables(defaultState, readLegacyFile) {
   const connectionPool = getPool()
   await ensureOperationalTables()
-  await connectionPool.query(`
-    CREATE TABLE IF NOT EXISTS ${tables.assets} (
-      asset_id VARCHAR(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL PRIMARY KEY,
-      position INT NOT NULL,
-      asset_json JSON NOT NULL
-    ) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci
-  `)
-  await connectionPool.query(`
-    CREATE TABLE IF NOT EXISTS ${tables.logs} (
-      log_id VARCHAR(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL PRIMARY KEY,
-      position INT NOT NULL,
-      log_json JSON NOT NULL
-    ) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci
-  `)
-  await connectionPool.query(`
-    CREATE TABLE IF NOT EXISTS ${tables.settings} (
-      setting_key VARCHAR(64) NOT NULL PRIMARY KEY,
-      setting_json JSON NOT NULL
-    ) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci
-  `)
-  await connectionPool.query(`
-    CREATE TABLE IF NOT EXISTS ${tables.metadata} (
-      id TINYINT UNSIGNED NOT NULL PRIMARY KEY,
-      initialized TINYINT(1) NOT NULL DEFAULT 0
-    ) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci
-  `)
+
+  if (!(await tableExists(connectionPool, tables.assets))) {
+    await connectionPool.query(`
+      CREATE TABLE IF NOT EXISTS ${tables.assets} (
+        asset_id VARCHAR(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL PRIMARY KEY,
+        position INT NOT NULL,
+        asset_json JSON NOT NULL
+      ) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci
+    `)
+  }
+  if (!(await tableExists(connectionPool, tables.logs))) {
+    await connectionPool.query(`
+      CREATE TABLE IF NOT EXISTS ${tables.logs} (
+        log_id VARCHAR(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL PRIMARY KEY,
+        position INT NOT NULL,
+        log_json JSON NOT NULL
+      ) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci
+    `)
+  }
+  if (!(await tableExists(connectionPool, tables.settings))) {
+    await connectionPool.query(`
+      CREATE TABLE IF NOT EXISTS ${tables.settings} (
+        setting_key VARCHAR(64) NOT NULL PRIMARY KEY,
+        setting_json JSON NOT NULL
+      ) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci
+    `)
+  }
+  if (!(await tableExists(connectionPool, tables.metadata))) {
+    await connectionPool.query(`
+      CREATE TABLE IF NOT EXISTS ${tables.metadata} (
+        id TINYINT UNSIGNED NOT NULL PRIMARY KEY,
+        initialized TINYINT(1) NOT NULL DEFAULT 0
+      ) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci
+    `)
+  }
   await connectionPool.query(
     `INSERT IGNORE INTO ${tables.metadata} (id, initialized) VALUES (1, 0)`,
   )

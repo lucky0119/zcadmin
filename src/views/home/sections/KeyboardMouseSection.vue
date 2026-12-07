@@ -417,7 +417,7 @@ onMounted(loadRecords)
       :columns="columns"
       :data-source="filteredRecords"
       :loading="loading"
-      :pagination="{ pageSize: 10, showTotal: (total: number) => `共 ${total} 条` }"
+      :pagination="{ defaultPageSize: 10, showTotal: (total: number) => `共 ${total} 条` }"
       :scroll="{ x: 1120 }"
       row-key="id"
     >

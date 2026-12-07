@@ -375,7 +375,7 @@ async function submitBatch() {
       :data-source="ws.filteredAssets"
       :loading="ws.loading"
       :pagination="{
-        pageSize: 10,
+        defaultPageSize: 10,
         showSizeChanger: true,
         showTotal: (total: number) => `共 ${total} 条`,
       }"

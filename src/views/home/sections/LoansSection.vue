@@ -143,7 +143,7 @@ const visibleLoanColumns = computed<TableColumnsType<Asset>>(() =>
           :columns="visibleLoanColumns"
           :data-source="ws.filteredLoanAssets"
           :loading="ws.loading"
-          :pagination="{ pageSize: 10, showTotal: (total: number) => `共 ${total} 条` }"
+          :pagination="{ defaultPageSize: 10, showTotal: (total: number) => `共 ${total} 条` }"
           :scroll="{ x: 1180 }"
           row-key="id"
         >
@@ -198,7 +198,7 @@ const visibleLoanColumns = computed<TableColumnsType<Asset>>(() =>
           :columns="requestColumns"
           :data-source="ws.loanRequests"
           :loading="ws.loading"
-          :pagination="{ pageSize: 10, showTotal: (total: number) => `共 ${total} 条申请` }"
+          :pagination="{ defaultPageSize: 10, showTotal: (total: number) => `共 ${total} 条申请` }"
           :scroll="{ x: 1000 }"
           row-key="id"
         >
@@ -261,7 +261,7 @@ const visibleLoanColumns = computed<TableColumnsType<Asset>>(() =>
         <a-table
           :columns="logColumns"
           :data-source="ws.filteredLoanLogs"
-          :pagination="{ pageSize: 10, showTotal: (total: number) => `共 ${total} 条日志` }"
+          :pagination="{ defaultPageSize: 10, showTotal: (total: number) => `共 ${total} 条日志` }"
           :scroll="{ x: 900 }"
           row-key="id"
           size="middle"
@@ -294,7 +294,7 @@ const visibleLoanColumns = computed<TableColumnsType<Asset>>(() =>
           :columns="userLoanColumns"
           :data-source="ws.userAssets"
           :loading="ws.loading"
-          :pagination="{ pageSize: 10, showTotal: (total: number) => `共 ${total} 项` }"
+          :pagination="{ defaultPageSize: 10, showTotal: (total: number) => `共 ${total} 项` }"
           :scroll="{ x: 930 }"
           row-key="id"
         >
@@ -332,7 +332,7 @@ const visibleLoanColumns = computed<TableColumnsType<Asset>>(() =>
           :columns="userRequestColumns"
           :data-source="ws.loanRequests"
           :loading="ws.loading"
-          :pagination="{ pageSize: 10, showTotal: (total: number) => `共 ${total} 条申请` }"
+          :pagination="{ defaultPageSize: 10, showTotal: (total: number) => `共 ${total} 条申请` }"
           :scroll="{ x: 850 }"
           row-key="id"
         >

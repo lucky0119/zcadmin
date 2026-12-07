@@ -30,7 +30,7 @@ const mapRef = ref<InstanceType<typeof HorizontalMindMap> | null>(null)
         </button>
       </div>
 
-      <p class="mindmap-hint">大类字母 → 中类字母 → 数字子类 → 设备码 → 设备标识 → 采购年月</p>
+      <p class="mindmap-hint">大类字母 → 中类字母 → 数字子类 → 设备码 → MAC 后两位 → 采购年月</p>
 
       <div class="mindmap-actions">
         <button type="button" class="mindmap-btn" title="放大" @click="mapRef?.zoomIn()">＋</button>

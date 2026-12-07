@@ -67,7 +67,7 @@ function roleLabel(role: string) {
     <a-table
       :columns="columns"
       :data-source="filteredLogs"
-      :pagination="{ pageSize: 15, showSizeChanger: true }"
+      :pagination="{ defaultPageSize: 15, showSizeChanger: true }"
       row-key="id"
       size="middle"
       :scroll="{ x: 980 }"

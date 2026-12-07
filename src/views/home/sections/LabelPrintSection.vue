@@ -146,7 +146,7 @@ async function printLabels() {
           :columns="columns"
           :data-source="searchableAssets"
           :row-selection="rowSelection"
-          :pagination="{ pageSize: 10, showSizeChanger: true }"
+          :pagination="{ defaultPageSize: 10, showSizeChanger: true }"
           :scroll="{ x: 620, y: 460 }"
           row-key="id"
           size="small"
