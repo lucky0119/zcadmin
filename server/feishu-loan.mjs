@@ -24,6 +24,7 @@ import { lookupCpu } from './cpu-score.mjs'
 import { config } from './config.mjs'
 import {
   getFeishuUser,
+  getTenantToken,
   replyCard,
   replyText,
   sendCardToOpenId,
@@ -1173,7 +1174,7 @@ export async function notifyAdminAssetReturned({ asset, borrower, operatorOpenId
   if (state.feishuSettings?.notifyOnReturn === false) {
     return { sent: 0, skipped: true, reason: '归还通知已关闭' }
   }
-  const { resolved, missing } = resolveRecipients(state)
+  const { resolved, missing } = await resolveRecipients(state)
   const recipients = resolved.filter((item) => item.openId !== operatorOpenId)
   if (!recipients.length) {
     return { sent: 0, skipped: true, reason: '没有可解析的管理员接收人', missing }
@@ -1256,15 +1257,38 @@ function activeLoans(state) {
   })
 }
 
-/** 优先用借出时记下的 open_id；历史数据按姓名在绑定表里反查 */
-function openIdForLoan(state, asset) {
+/**
+ * 优先用借出时记下的 open_id；历史数据按姓名在绑定表里反查；
+ * 绑定表也没有时再查一次通讯录（后台代借的设备只有姓名，没有 open_id）。
+ */
+async function openIdForLoan(state, asset) {
   if (asset.feishuOpenId) return asset.feishuOpenId
   const name = String(asset.borrower ?? '').trim()
   if (!name) return ''
   const hit = Object.entries(state.feishuUserLinks ?? {}).find(
     ([, link]) => String(link?.name ?? '').trim() === name,
   )
-  return hit?.[0] ?? ''
+  if (hit) return hit[0]
+  try {
+    const users = await loadDirectoryUsers()
+    const found = users.find((user) => String(user.name).trim() === name)
+    if (found) {
+      await mutateState((draft) => {
+        if (!draft.feishuUserLinks || typeof draft.feishuUserLinks !== 'object') {
+          draft.feishuUserLinks = {}
+        }
+        draft.feishuUserLinks[found.openId] ??= {
+          name,
+          boundAt: new Date().toISOString(),
+          by: 'directory',
+        }
+      })
+      return found.openId
+    }
+  } catch (error) {
+    console.warn(`[feishu] 借用人为「${name}」反查通讯录失败：`, error?.message || error)
+  }
+  return ''
 }
 
 function dueText(left) {
@@ -1355,8 +1379,45 @@ function digestCard({ today, pending, dueSoon, overdue }) {
   })
 }
 
-/** 接收人按姓名配置：自动从绑定表反查 open_id，也可直接填 ou_ 开头的 open_id */
-function resolveRecipients(state) {
+/**
+ * 通讯录按姓名反查 open_id。
+ * 只覆盖「应用可用范围」内的成员（飞书后台 → 应用发布 → 可用范围），
+ * 查不到并不报错，交给调用方记进 missing。
+ */
+let directoryCache = { at: 0, users: [] }
+
+async function loadDirectoryUsers() {
+  if (Date.now() - directoryCache.at < 10 * 60 * 1000) return directoryCache.users
+  const token = await getTenantToken()
+  const base = config.feishu.apiBase
+  const headers = { Authorization: `Bearer ${token}` }
+  const scopes = await fetch(
+    `${base}/open-apis/contact/v3/scopes?user_id_type=open_id&page_size=20`,
+    { headers },
+  ).then((r) => r.json())
+  const depts = scopes?.data?.department_ids ?? []
+  const users = []
+  for (const dept of depts) {
+    let pageToken = ''
+    for (;;) {
+      const url =
+        `${base}/open-apis/contact/v3/users/find_by_department?department_id=${dept}` +
+        `&page_size=50&user_id_type=open_id${pageToken ? `&page_token=${pageToken}` : ''}`
+      const res = await fetch(url, { headers }).then((r) => r.json())
+      if (res?.code !== 0) break
+      for (const user of res?.data?.items ?? []) {
+        if (user?.open_id && user?.name) users.push({ openId: user.open_id, name: user.name })
+      }
+      pageToken = res?.data?.page_token ?? ''
+      if (!res?.data?.has_more || !pageToken) break
+    }
+  }
+  directoryCache = { at: Date.now(), users }
+  return users
+}
+
+/** 接收人按姓名配置：绑定表优先，其次通讯录，也可直接填 ou_ 开头的 open_id */
+async function resolveRecipients(state) {
   const configured = [
     ...(state.feishuSettings?.digestRecipients ?? []),
     ...(config.feishu.digestNames ?? []),
@@ -1373,6 +1434,28 @@ function resolveRecipients(state) {
         ([, link]) => String(link?.name ?? '').trim() === name,
       )
       openId = hit?.[0] ?? ''
+    }
+    if (!openId && !name.startsWith('ou_')) {
+      try {
+        const users = await loadDirectoryUsers()
+        const hit = users.find((user) => String(user.name).trim() === name)
+        if (hit) {
+          openId = hit.openId
+          // 反查成功就落库，之后不必每次翻通讯录
+          await mutateState((draft) => {
+            if (!draft.feishuUserLinks || typeof draft.feishuUserLinks !== 'object') {
+              draft.feishuUserLinks = {}
+            }
+            draft.feishuUserLinks[openId] ??= {
+              name,
+              boundAt: new Date().toISOString(),
+              by: 'directory',
+            }
+          })
+        }
+      } catch (error) {
+        console.warn(`[feishu] 通讯录反查「${name}」失败：`, error?.message || error)
+      }
     }
     if (!openId) {
       if (!missing.includes(name)) missing.push(name)
@@ -1418,7 +1501,7 @@ export async function runLoanReminders(options = {}) {
   for (const asset of activeLoans(state)) {
     const left = daysUntil(asset.dueDate, today)
     if (left === null || left > threshold) continue
-    const openId = openIdForLoan(state, asset)
+    const openId = await openIdForLoan(state, asset)
     if (!openId) {
       unresolved += 1
       continue
@@ -1433,7 +1516,11 @@ export async function runLoanReminders(options = {}) {
       today,
       sent: 0,
       skipped: true,
-      reason: '当前没有到期或逾期的借用',
+      // 有到期设备但一个都发不出去时，别报「没有到期借用」误导管理员
+      reason:
+        unresolved > 0
+          ? `有 ${unresolved} 台到期设备，但借用人未绑定飞书，无法私信（让本人给机器人发条消息即可绑定）`
+          : '当前没有到期或逾期的借用',
       unresolved,
       errors: [],
     }
@@ -1531,7 +1618,7 @@ export async function runDailyDigest(options = {}) {
     }
   }
 
-  const { resolved, missing } = resolveRecipients(state)
+  const { resolved, missing } = await resolveRecipients(state)
   if (!resolved.length) {
     return {
       task: 'daily-digest',
@@ -1629,13 +1716,13 @@ export async function runDueTodayReminder(options = {}) {
     if (left === null || left > 0) continue
     if (left === 0) todayItems.push({ asset, left })
     else overdueItems.push({ asset, left })
-    if (!openIdForLoan(state, asset)) unresolved += 1
+    if (!(await openIdForLoan(state, asset))) unresolved += 1
   }
   if (!todayItems.length && !overdueItems.length) {
     return { task: 'due-today', today, sent: 0, skipped: true, reason: '今天没有应还未还的设备' }
   }
 
-  const { resolved, missing } = resolveRecipients(state)
+  const { resolved, missing } = await resolveRecipients(state)
   if (!resolved.length) {
     return {
       task: 'due-today',

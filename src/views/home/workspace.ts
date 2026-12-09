@@ -861,7 +861,14 @@ export function createAssetWorkspace() {
           loanLogs.value = [transaction.log, ...loanLogs.value]
           void message.success('资产已归还，操作日志已保存')
         } catch (error) {
-          void message.error(error instanceof Error ? error.message : '保存归还记录失败')
+          const text = error instanceof Error ? error.message : '保存归还记录失败'
+          void message.error(text)
+          // 后端说「没有未归还记录」= 别人（或飞书机器人）已先归还，本地数据过期。
+          // 拉一次最新状态并关掉弹窗，否则用户会对着过期的行反复点、反复报错。
+          if (text.includes('没有未归还')) {
+            await loadData()
+            return
+          }
           throw error
         }
       },

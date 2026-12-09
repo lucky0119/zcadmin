@@ -457,7 +457,9 @@ onMounted(load)
               placeholder="输入姓名后回车"
               style="width: 100%"
             />
-            <span class="feishu-hint">按姓名配置，对方跟机器人说过话后自动生效</span>
+            <span class="feishu-hint"
+              >按姓名配置；已绑定优先，未绑定的会尝试从飞书通讯录自动匹配（需在开放平台把该成员纳入应用可用范围）</span
+            >
           </a-form-item>
         </a-col>
       </a-row>
@@ -468,7 +470,7 @@ onMounted(load)
         banner
         style="margin-bottom: 12px"
         message="定时提醒运行状态"
-        :description="`最近到期提醒：${status?.settings.lastCronRuns?.reminders || '未执行'}；最近待办提醒：${status?.settings.lastCronRuns?.digest || '未执行'}。每天 ${status?.settings.dueReminder?.hour ?? 18}:00 自动给待办接收人推「应还未还」卡${status?.settings.dueReminder?.lastDate ? `，最近推送 ${status.settings.dueReminder.lastDate}` : '，尚未推送过'}。`"
+        :description="`最近到期提醒：${status?.settings.lastCronRuns?.reminders || '未执行'}；最近待办提醒：${status?.settings.lastCronRuns?.digest || '未执行'}。每天 ${status?.settings.dueReminder?.hour ?? 18}:00 先私信提醒借用人，再给待办接收人推「应还未还」汇总${status?.settings.dueReminder?.lastDate ? `（最近推送 ${status.settings.dueReminder.lastDate}）` : '（尚未推送过）'}。`"
       />
 
       <a-space>

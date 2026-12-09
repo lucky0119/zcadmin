@@ -10,7 +10,7 @@
  *   - 另有 30 分钟兜底轮询，防止机器休眠 / 时钟跳变导致 setTimeout 漂移错过
  */
 import { config } from './config.mjs'
-import { runDueTodayReminder } from './feishu-loan.mjs'
+import { runDueTodayReminder, runLoanReminders } from './feishu-loan.mjs'
 
 const GUARD_MS = 30 * 60 * 1000
 
@@ -31,10 +31,19 @@ async function runOnce(reason) {
   if (running) return
   running = true
   try {
-    const result = await runDueTodayReminder()
-    console.log(`[feishu-due] ${reason} ${JSON.stringify(result)}`)
-  } catch (error) {
-    console.error(`[feishu-due] ${reason} 失败：`, error?.message || error)
+    // 两条提醒互相独立：借用人提醒失败不应连累管理员的待还汇总
+    try {
+      const reminders = await runLoanReminders()
+      console.log(`[feishu-due] ${reason} 借用人提醒 ${JSON.stringify(reminders)}`)
+    } catch (error) {
+      console.error(`[feishu-due] ${reason} 借用人提醒失败：`, error?.message || error)
+    }
+    try {
+      const due = await runDueTodayReminder()
+      console.log(`[feishu-due] ${reason} 管理员待还 ${JSON.stringify(due)}`)
+    } catch (error) {
+      console.error(`[feishu-due] ${reason} 管理员待还失败：`, error?.message || error)
+    }
   } finally {
     running = false
   }
