@@ -27,7 +27,7 @@ function fieldValue(record: Record<string, unknown>, field: FieldSpec): string |
       : String(value)
 }
 
-function buildWorkbookSheets(
+export function buildWorkbookSheets(
   snapshot: AssetSnapshot & { keyboardMouseRecords?: KeyboardMouseRecord[] },
 ) {
   const configs: Array<SheetConfig<Record<string, unknown>>> = [
@@ -55,6 +55,25 @@ function buildWorkbookSheets(
         { label: '借用人', key: 'borrower' },
         { label: '领用日期', key: 'loanDate' },
         { label: '预计归还', key: 'dueDate' },
+        { label: '资产分类', key: 'assetClass' },
+        { label: '品牌', key: 'brand' },
+        { label: '型号', key: 'model' },
+        { label: '设备名称', key: 'deviceName' },
+        { label: 'MAC地址', key: 'macAddress' },
+        { label: '资产位置', key: 'assetLocation' },
+        { label: '保修到期日', key: 'warrantyExpiry' },
+        { label: '是否归还', key: 'returned', kind: 'boolean' },
+        { label: '管理人', key: 'manager' },
+        { label: 'CPU', key: 'cpu' },
+        { label: '内存', key: 'memory' },
+        { label: '存储', key: 'storage' },
+        { label: '显卡', key: 'graphicsCard' },
+        { label: '操作系统', key: 'operatingSystem' },
+        { label: '设备类型(网络)', key: 'networkRole' },
+        { label: 'VLAN', key: 'vlan' },
+        { label: '端口数', key: 'ports' },
+        { label: '带宽', key: 'bandwidth' },
+        { label: '机柜位置', key: 'rackLocation' },
         { label: '备注', key: 'notes' },
       ],
     },
@@ -75,6 +94,8 @@ function buildWorkbookSheets(
         { label: '分配使用人', key: 'assignedUsers' },
         { label: '分配使用部门', key: 'assignedDepartments' },
         { label: '资产状态', key: 'status' },
+        { label: '供应商链接', key: 'supplierUrl' },
+        { label: '采购日期', key: 'purchaseDate' },
         { label: '备注', key: 'notes' },
       ],
     },
@@ -230,6 +251,17 @@ function assetClassOf(category: string): 'hardware' | 'network' | 'server' {
   return 'hardware'
 }
 
+function hasSpreadsheetCell(row: Record<string, unknown>, label: string): boolean {
+  return Object.prototype.hasOwnProperty.call(row, label)
+}
+
+function normalizeAssetClass(raw: string): Asset['assetClass'] {
+  if (raw === 'hardware' || raw === 'network' || raw === 'server' || raw === 'general') {
+    return raw
+  }
+  return undefined
+}
+
 function readWorkbookRows(file: ArrayBuffer): Record<string, Array<Record<string, unknown>>> {
   const workbook = XLSX.read(file, { type: 'array', cellDates: true })
   const result: Record<string, Array<Record<string, unknown>>> = {}
@@ -257,7 +289,6 @@ export function parseSnapshotFromXlsx(
       id: cell(row, '资产编号') || `IMP-${Date.now()}-${index}`,
       name: cell(row, '资产名称'),
       category,
-      assetClass: assetClassOf(category),
       brandModel: cell(row, '品牌型号') || undefined,
       deviceType: cell(row, '设备类型') || undefined,
       serialNumber: cell(row, '序列号') || undefined,
@@ -279,7 +310,27 @@ export function parseSnapshotFromXlsx(
       borrower: borrower || undefined,
       loanDate: toDateOnly(row['领用日期']) || undefined,
       dueDate: toDateOnly(row['预计归还']) || undefined,
-      returned: !borrower,
+      returned: hasSpreadsheetCell(row, '是否归还')
+        ? cellBoolean(row, '是否归还')
+        : !borrower,
+      assetClass: normalizeAssetClass(cell(row, '资产分类')) ?? assetClassOf(category),
+      brand: cell(row, '品牌') || undefined,
+      model: cell(row, '型号') || undefined,
+      deviceName: cell(row, '设备名称') || undefined,
+      macAddress: cell(row, 'MAC地址') || undefined,
+      assetLocation: cell(row, '资产位置') || undefined,
+      warrantyExpiry: toDateOnly(row['保修到期日']) || undefined,
+      manager: cell(row, '管理人') || undefined,
+      cpu: cell(row, 'CPU') || undefined,
+      memory: cell(row, '内存') || undefined,
+      storage: cell(row, '存储') || undefined,
+      graphicsCard: cell(row, '显卡') || undefined,
+      operatingSystem: cell(row, '操作系统') || undefined,
+      networkRole: cell(row, '设备类型(网络)') || undefined,
+      vlan: cell(row, 'VLAN') || undefined,
+      ports: cell(row, '端口数') || undefined,
+      bandwidth: cell(row, '带宽') || undefined,
+      rackLocation: cell(row, '机柜位置') || undefined,
       notes: cell(row, '备注') || undefined,
     }
   })
@@ -317,6 +368,8 @@ export function parseSnapshotFromXlsx(
       assignedUsers: cell(row, '分配使用人'),
       assignedDepartments: cell(row, '分配使用部门'),
       status: (SOFTWARE_STATUSES.includes(status) ? status : '正常') as SoftwareAsset['status'],
+      supplierUrl: cell(row, '供应商链接') || undefined,
+      purchaseDate: toDateOnly(row['采购日期']) || undefined,
       notes: cell(row, '备注') || undefined,
     }
     return item

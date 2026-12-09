@@ -100,6 +100,16 @@ function isActiveLoan(asset: Asset): boolean {
   return Boolean(asset.borrower?.trim() && !asset.returned)
 }
 
+/**
+ * 资产是否已指定「使用人」。
+ *
+ * 台账导入的「使用人」落在 owner 字段，与走领用流程的 borrower（借用人）是两个概念。
+ * 只要 owner 非空，就视为有人在使用：这类资产不应出现在领用归还页面、也不允许领用。
+ */
+export function hasCurrentOwner(asset: Asset): boolean {
+  return Boolean(asset.owner?.trim())
+}
+
 function toDateKey(date: Date): string {
   const year = date.getFullYear()
   const month = String(date.getMonth() + 1).padStart(2, '0')
@@ -142,6 +152,7 @@ export function isAssetLendable(asset: Asset): boolean {
   return (
     (asset.assetClass ?? (asset.category === '办公家具' ? 'general' : 'hardware')) !== 'general' &&
     !isActiveLoan(asset) &&
+    !hasCurrentOwner(asset) &&
     status !== '维修中' &&
     status !== '已报废' &&
     asset.condition !== '维修中' &&

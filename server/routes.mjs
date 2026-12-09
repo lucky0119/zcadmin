@@ -31,6 +31,7 @@ import {
   validDisplayPreferences,
   validKeyboardMouseRecords,
   validLogs,
+  validPasswordNotes,
   validSitePreferences,
   validSoftwareAssets,
   validUsername,
@@ -39,6 +40,13 @@ import {
 import { serveStatic } from './static.mjs'
 import { sendTestNotification } from './notifications.mjs'
 import { checkFeishuConnection, decodeEventBody, getAppCallbackInfo } from './feishu.mjs'
+import { getFeishuLongConnectionState } from './feishu-ws.mjs'
+import {
+  feishuEventProbe,
+  noteEventKind,
+  scheduleProbePersist,
+  setEventProbePersistHook,
+} from './feishu-probe.mjs'
 import {
   handleFeishuEvent,
   isPlaceholderName,
@@ -216,8 +224,9 @@ async function handleLogout(request, response) {
 
 async function handleUserState(response) {
   const current = await readStoredState()
-  // 普通用户只看设备可用性与归属，价格、序列号、供应商等敏感字段一律不下发。
+  // 普通用户只看设备可用性与归属，价格、供应商等敏感字段一律不下发。
   // cpu / deviceType 属于设备规格，且是「可领用资产」列表判断 CPU 性能的依据，因此放行。
+  // serialNumber 是领用归还页按序列号搜索、核对实物的依据，同样放行。
   const assets = current.state.assets.map(
     ({
       id,
@@ -234,6 +243,7 @@ async function handleUserState(response) {
       department,
       cpu,
       deviceType,
+      serialNumber,
     }) => ({
       id,
       name,
@@ -249,6 +259,7 @@ async function handleUserState(response) {
       department,
       cpu,
       deviceType,
+      serialNumber,
     }),
   )
   sendJson(response, 200, {
@@ -485,6 +496,10 @@ async function handleStatePatch(request, response, session) {
       sendJson(response, 400, { error: '字段显示设置格式无效' })
       return
     }
+    if (key === 'passwordNotes' && !validPasswordNotes(value)) {
+      sendJson(response, 400, { error: '密码笔记格式无效' })
+      return
+    }
     if (
       key === 'notificationPreferences' &&
       (!isRecord(value) ||
@@ -499,7 +514,7 @@ async function handleStatePatch(request, response, session) {
       return
     }
     if (
-      !['displayPreferences', 'sitePreferences', 'assetColumnPreferences', 'notificationPreferences'].includes(key)
+      !['displayPreferences', 'sitePreferences', 'assetColumnPreferences', 'notificationPreferences', 'passwordNotes'].includes(key)
     ) {
       sendJson(response, 400, { error: `不支持更新字段：${key}` })
       return
@@ -916,62 +931,36 @@ async function handleReset(response, session) {
  * 或者推到了但被我们拒掉。前者在服务端毫无痕迹，只能靠这个探针把「有没有到过」
  * 变成一个可观测事实，否则每次排查都要翻 Caddy 日志猜。
  *
- * 只放内存（重启清零），不含任何凭证：open_id 只留尾号，文本只留前 20 字。
+ * 探针本体在 feishu-probe.mjs：HTTP 回调与长连接共用，否则切到长连接后这里永远是 0。
  */
-const feishuEventProbe = {
-  received: 0,
-  lastAt: '',
-  lastKind: '',
-  lastOk: false,
-  lastReason: '',
-  lastStatus: 0,
-  lastOpenIdTail: '',
-  lastText: '',
-  lastIp: '',
-  /** 只统计「真正来自用户操作」的事件，不含保存地址时的 url_verification */
-  businessEvents: 0,
-  lastBusinessAt: '',
-  /** 最近收到的事件类型，用于区分「只通了地址校验」和「消息真的到了」 */
-  kinds: [],
-}
-
-function noteEventKind(kind) {
-  if (!kind) return
-  feishuEventProbe.kinds.push(kind)
-  if (feishuEventProbe.kinds.length > 20) feishuEventProbe.kinds.shift()
-  if (kind !== 'url_verification') {
-    feishuEventProbe.businessEvents += 1
-    feishuEventProbe.lastBusinessAt = new Date().toISOString()
-  }
-}
 
 /**
  * 把探针快照写进 feishuSettings.probe（节流 500ms，fire-and-forget）。
  * 纯内存的探针一重启就归零，用户第二天回来看会以为「一直没推送过」，误导排查。
  */
-let probePersistTimer = null
+setEventProbePersistHook(() => {
+  mutateState((draft) => {
+    if (!draft.feishuSettings || typeof draft.feishuSettings !== 'object') draft.feishuSettings = {}
+    draft.feishuSettings.probe = {
+      received: feishuEventProbe.received,
+      businessEvents: feishuEventProbe.businessEvents,
+      lastAt: feishuEventProbe.lastAt,
+      lastBusinessAt: feishuEventProbe.lastBusinessAt,
+      lastKind: feishuEventProbe.lastKind,
+      lastOk: feishuEventProbe.lastOk,
+      lastStatus: feishuEventProbe.lastStatus,
+      lastReason: feishuEventProbe.lastReason,
+      lastTransport: feishuEventProbe.lastTransport,
+      kinds: feishuEventProbe.kinds.slice(-10),
+      updatedAt: new Date().toISOString(),
+    }
+    return draft.feishuSettings.probe
+  }).catch(() => {})
+})
+
+/** 触发落库；节流计时器在 feishu-probe.mjs 内，两条链路共用同一个 500ms 窗口 */
 function persistEventProbe() {
-  if (probePersistTimer) return
-  probePersistTimer = setTimeout(() => {
-    probePersistTimer = null
-    mutateState((draft) => {
-      if (!draft.feishuSettings || typeof draft.feishuSettings !== 'object') draft.feishuSettings = {}
-      draft.feishuSettings.probe = {
-        received: feishuEventProbe.received,
-        businessEvents: feishuEventProbe.businessEvents,
-        lastAt: feishuEventProbe.lastAt,
-        lastBusinessAt: feishuEventProbe.lastBusinessAt,
-        lastKind: feishuEventProbe.lastKind,
-        lastOk: feishuEventProbe.lastOk,
-        lastStatus: feishuEventProbe.lastStatus,
-        lastReason: feishuEventProbe.lastReason,
-        kinds: feishuEventProbe.kinds.slice(-10),
-        updatedAt: new Date().toISOString(),
-      }
-      return draft.feishuSettings.probe
-    }).catch(() => {})
-  }, 500)
-  probePersistTimer.unref?.()
+  scheduleProbePersist()
 }
 
 function describeEventKind(payload) {
@@ -991,6 +980,7 @@ async function handleFeishuEventPush(request, response) {
   feishuEventProbe.received += 1
   feishuEventProbe.lastAt = new Date().toISOString()
   feishuEventProbe.lastIp = ip
+  feishuEventProbe.lastTransport = 'http'
   feishuEventProbe.lastOpenIdTail = ''
   feishuEventProbe.lastText = ''
   feishuEventProbe.lastReason = ''
@@ -1075,9 +1065,12 @@ async function handleFeishuStatus(request, response) {
     eventsUrl: config.feishu.publicEventsUrl || `${proto}://${host}${config.feishu.eventsPath}`,
     /** 飞书侧的回调配置；callbackType=websocket 时不会有任何 HTTP 推送 */
     appMeta,
+    /** 本服务端的长连接状态：内网部署靠它收事件，和 appMeta.callbackType 必须对上 */
+    longConnection: getFeishuLongConnectionState(),
     settings: {
       enabled: settings.enabled !== false,
       notifyOnReview: settings.notifyOnReview !== false,
+      notifyOnReturn: settings.notifyOnReturn !== false,
       maxListSize: Number(settings.maxListSize) || 8,
       digestEnabled: settings.digestEnabled !== false,
       reminderDaysBefore:
@@ -1122,7 +1115,7 @@ async function handleFeishuSettingsPatch(request, response, session) {
     return
   }
   const patch = {}
-  for (const key of ['enabled', 'notifyOnReview']) {
+  for (const key of ['enabled', 'notifyOnReview', 'notifyOnReturn']) {
     if (body[key] === undefined) continue
     if (typeof body[key] !== 'boolean') {
       sendJson(response, 400, { error: `${key} 必须是布尔值` })

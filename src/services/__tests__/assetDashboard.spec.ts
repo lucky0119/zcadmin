@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildDashboardMetrics, isAssetLendable } from '../assetDashboard'
+import { buildDashboardMetrics, hasCurrentOwner, isAssetLendable } from '../assetDashboard'
 import type { Asset, AssetLoanLog } from '../assetApi'
 import type { SoftwareAsset, VirtualAsset } from '../assetTypes'
 
@@ -10,7 +10,7 @@ function makeAsset(overrides: Partial<Asset> = {}): Asset {
     category: '办公设备',
     assetClass: 'hardware',
     location: '测试地点',
-    owner: '测试用户',
+    owner: '',
     purchaseDate: '2026-01-01',
     price: 100,
     status: '在用',
@@ -199,5 +199,14 @@ describe('asset dashboard metrics', () => {
     expect(
       buildDashboardMetrics([makeAsset({ status: '闲置', condition: '维修中' })], []).repairCount,
     ).toBe(1)
+  })
+
+  it('treats assets with a current owner as occupied and not lendable', () => {
+    expect(hasCurrentOwner(makeAsset({ owner: '张三' }))).toBe(true)
+    expect(hasCurrentOwner(makeAsset({ owner: '  ' }))).toBe(false)
+    expect(hasCurrentOwner(makeAsset({ owner: '' }))).toBe(false)
+    // 有使用人的资产一律不可领用，无论状态/是否归还
+    expect(isAssetLendable(makeAsset({ owner: '张三', status: '闲置' }))).toBe(false)
+    expect(isAssetLendable(makeAsset({ owner: '张三', returned: true }))).toBe(false)
   })
 })

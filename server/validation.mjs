@@ -347,3 +347,31 @@ export function validDisplayPreferences(value) {
     ['comfortable', 'compact'].includes(value.density)
   )
 }
+
+const PASSWORD_NOTE_TEXT_LIMITS = {
+  title: 80,
+  account: 120,
+  password: 200,
+  url: 300,
+  remark: 500,
+  updatedAt: 40,
+}
+
+/** 密码笔记：id 非空且唯一，其余字段为受长度限制的字符串 */
+export function validPasswordNotes(value) {
+  if (!Array.isArray(value) || value.length > 500) return false
+  const seen = new Set()
+  for (const note of value) {
+    if (!isRecord(note)) return false
+    if (typeof note.id !== 'string') return false
+    const id = note.id.trim()
+    if (!id || id.length > 100 || seen.has(id)) return false
+    seen.add(id)
+    for (const [field, limit] of Object.entries(PASSWORD_NOTE_TEXT_LIMITS)) {
+      const fieldValue = note[field]
+      if (typeof fieldValue !== 'string' || fieldValue.length > limit) return false
+    }
+    if (!note.title.trim()) return false
+  }
+  return true
+}

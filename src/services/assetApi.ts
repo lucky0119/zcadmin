@@ -60,12 +60,37 @@ export const notificationApi = {
   },
 }
 
+/** 密码笔记：页面门禁（见 PasswordNotesSection.vue）通过后才展示 password 字段 */
+export interface PasswordNote {
+  id: string
+  title: string
+  account: string
+  password: string
+  url: string
+  remark: string
+  updatedAt: string
+}
+
+export const passwordNoteApi = {
+  async load(): Promise<PasswordNote[]> {
+    await initializeServerData()
+    const state = await apiRequest<ServerState>('/api/state')
+    return state.passwordNotes ?? []
+  },
+
+  async save(list: PasswordNote[]): Promise<void> {
+    await initializeServerData()
+    await apiRequest('/api/state', jsonRequest('PATCH', { passwordNotes: list }))
+  },
+}
+
 interface ServerState {
   assets: Asset[]
   loanLogs: AssetLoanLog[]
   softwareAssets: SoftwareAsset[]
   virtualAssets: VirtualAsset[]
   keyboardMouseRecords?: KeyboardMouseRecord[]
+  passwordNotes?: PasswordNote[]
   auditLogs?: AuditLog[]
   notificationPreferences?: NotificationPreferences
   displayPreferences: { theme: 'light' | 'dark'; density: 'comfortable' | 'compact' }
@@ -95,7 +120,16 @@ export function initializeServerData(): Promise<void> {
               adminDisplayName: 'admin',
             },
             assetColumnPreferences: {
-              hardware: ['id', 'name', 'deviceType', 'brand', 'model', 'owner', 'status'],
+              hardware: [
+                'id',
+                'name',
+                'brandModel',
+                'cpuScore',
+                'serialNumber',
+                'owner',
+                'department',
+                'status',
+              ],
               network: [
                 'id',
                 'name',

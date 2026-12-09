@@ -13,7 +13,6 @@ export const DEFAULT_ASSET_COLUMN_PREFERENCES = {
     'brandModel',
     'cpuScore',
     'serialNumber',
-    'location',
     'owner',
     'department',
     'status',

@@ -87,7 +87,7 @@
 
 **响应字段**
 
-- `assets`：资产摘要数组，单项包含 `id`、`name`、`category`、`assetClass`、`status`、`condition`、`borrower`、`loanDate`、`dueDate`、`returned`、`location`、`department`、`cpu`、`deviceType`。价格、序列号、供应商等敏感字段不下发；`cpu`、`deviceType` 属设备规格，供「可领用资产」列表展示 CPU 性能与设备类型。
+- `assets`：资产摘要数组，单项包含 `id`、`name`、`category`、`assetClass`、`status`、`condition`、`borrower`、`loanDate`、`dueDate`、`returned`、`location`、`department`、`cpu`、`deviceType`、`serialNumber`。价格、供应商等敏感字段不下发；`cpu`、`deviceType` 属设备规格，供「可领用资产」列表展示 CPU 性能与设备类型；`serialNumber` 供领用归还页展示与按序列号搜索、核对实物。
 - `loanRequests`：领用申请数组。
 - `sitePreferences`、`displayPreferences`：站点和显示偏好对象。
 

@@ -168,8 +168,55 @@ async function main() {
 
   await new Promise((resolve) => stub.listen(FEISHU_STUB_PORT, '127.0.0.1', resolve))
 
-  const { handleFeishuEvent } = await import('../server/feishu-loan.mjs')
+  const { handleFeishuEvent, normalizeEvent } = await import('../server/feishu-loan.mjs')
   const { defaultState, readStoredState, mutateState } = await import('../server/state-store.mjs')
+
+  // 1b. 事件结构归一化
+  // HTTP 回调是 { header, event } 嵌套；长连接被飞书 SDK 的 EventDispatcher 拍平成一层。
+  // 只兼容前者会让长连接收到的消息取不到 open_id，被业务层静默丢弃（现象就是「发借没反应」）。
+  {
+    const flatMsg = normalizeEvent({
+      event_type: 'im.message.receive_v1',
+      event_id: 'evt_flat',
+      sender: { sender_id: { open_id: 'ou_flat_0001' } },
+      message: {
+        message_id: 'om_flat',
+        chat_id: 'oc_flat',
+        create_time: String(Date.now()),
+        message_type: 'text',
+        content: JSON.stringify({ text: '借' }),
+      },
+    })
+    assert.equal(flatMsg.kind, 'message', '长连接消息应识别为 message')
+    assert.equal(flatMsg.openId, 'ou_flat_0001', '长连接消息必须解析出 open_id')
+    assert.equal(flatMsg.text, '借', '长连接消息应解析出文本')
+
+    const nestedMsg = normalizeEvent({
+      header: { event_type: 'im.message.receive_v1', event_id: 'evt_nested' },
+      event: {
+        sender: { sender_id: { open_id: 'ou_nested_0001' } },
+        message: {
+          message_id: 'om_nested',
+          chat_id: 'oc_nested',
+          create_time: String(Date.now()),
+          message_type: 'text',
+          content: JSON.stringify({ text: '我的' }),
+        },
+      },
+    })
+    assert.equal(nestedMsg.openId, 'ou_nested_0001', 'HTTP 嵌套结构不能被改坏')
+
+    const flatCard = normalizeEvent({
+      event_type: 'card.action.trigger',
+      event_id: 'evt_card',
+      operator: { open_id: 'ou_card_0001' },
+      action: { value: { action: 'borrow', assetId: 'A-001' } },
+      context: { open_message_id: 'om_card' },
+    })
+    assert.equal(flatCard.kind, 'card', '长连接卡片回调应识别为 card')
+    assert.equal(flatCard.value.assetId, 'A-001', '卡片回调应带上按钮的值')
+    ok('长连接拍平结构与 HTTP 嵌套结构都能解析出发送者')
+  }
 
   // 2. 地址校验
   const challenge = await handleFeishuEvent({ type: 'url_verification', challenge: 'abc123' })
@@ -288,7 +335,13 @@ async function main() {
   assert.equal(returnButton?.assetId, 'A-001')
   ok('「我的」列出本人借出设备并可发起归还')
 
-  // 8. 归还
+  // 8. 归还 —— 同时验证管理员收到「谁还了什么」的飞书通知
+  const ADMIN_OPEN_ID = 'ou_test_admin_0002'
+  await mutateState((draft) => {
+    draft.feishuSettings.digestRecipients = ['管理员甲']
+    draft.feishuUserLinks[ADMIN_OPEN_ID] = { name: '管理员甲', linkedAt: new Date().toISOString() }
+  })
+  const sentBeforeReturn = sent.length
   card = cardOf(await handleFeishuEvent(eventCard(OPEN_ID, { action: 'doReturn', assetId: 'A-001' })))
   snapshot = await readStoredState()
   const returnedAsset = snapshot.state.assets.find((item) => item.id === 'A-001')
@@ -301,6 +354,38 @@ async function main() {
   assert.equal(returnLog.borrower, '张三')
   assert.match(cardText(card), /归还成功/)
   ok('确认归还释放资产并写入日志')
+
+  // 8a. 归还后应私信管理员：包含归还人、资产名、编号
+  assert.ok(sent.length > sentBeforeReturn, '归还后应给管理员发一条飞书通知')
+  const adminNotify = sent.at(-1)
+  assert.equal(adminNotify.receiveIdType, 'open_id')
+  assert.equal(adminNotify.receive_id, ADMIN_OPEN_ID, '通知应发给待办接收人')
+  assert.match(adminNotify.content, /资产归还提醒/)
+  assert.match(adminNotify.content, /张三/)
+  assert.match(adminNotify.content, /ThinkPad X1/)
+  assert.match(adminNotify.content, /A-001/)
+  ok('归还后私信管理员：归还人 + 资产 + 编号')
+
+  // 8a2. 关闭归还通知后不再私信
+  await mutateState((draft) => {
+    draft.feishuSettings.notifyOnReturn = false
+  })
+  await handleFeishuEvent(eventCard(OPEN_ID, { action: 'submit', assetId: 'A-002', days: 7 }))
+  await mutateState((draft) => {
+    const record = draft.loanRequests.find((item) => item.assetId === 'A-002')
+    record.status = '已批准'
+    const asset = draft.assets.find((item) => item.id === 'A-002')
+    Object.assign(asset, { borrower: '张三', loanDate: today, dueDate: record.dueDate, returned: false, status: '借出' })
+  })
+  const sentBeforeMuted = sent.length
+  await handleFeishuEvent(eventCard(OPEN_ID, { action: 'doReturn', assetId: 'A-002' }))
+  assert.equal(sent.length, sentBeforeMuted, '关闭归还通知后不应再私信管理员')
+  await mutateState((draft) => {
+    draft.feishuSettings.notifyOnReturn = true
+    draft.feishuSettings.digestRecipients = []
+    delete draft.feishuUserLinks[ADMIN_OPEN_ID]
+  })
+  ok('关闭「归还通知管理员」后不再私信')
 
   // 8b. 别人的设备不能代为归还
   card = cardOf(await handleFeishuEvent(eventCard(OPEN_ID, { action: 'doReturn', assetId: 'A-003' })))
@@ -380,7 +465,7 @@ async function main() {
   // 14. 定时提醒 / 按需待办：今天到期的 A-003 归李四，待办接收人按姓名配「张三」
   await mutateState((draft) => {
     draft.feishuUserLinks ??= {}
-    draft.feishuUserLinks[OPEN_ID] = { ...(draft.feishuUserLinks[OPEN_ID] ?? {}), name: '张三' }
+    draft.feishuUserLinks[OPEN_ID] = { ...draft.feishuUserLinks[OPEN_ID], name: '张三' }
     draft.feishuUserLinks['ou_test_lisi_0002'] = { name: '李四', linkedAt: '', lastSeenAt: '' }
     const asset = draft.assets.find((item) => item.id === 'A-003')
     asset.feishuOpenId = 'ou_test_lisi_0002'

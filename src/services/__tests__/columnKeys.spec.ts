@@ -27,4 +27,23 @@ describe('默认显示列与服务端默认偏好一致', () => {
     expect(defaultVisibleColumns.hardware).toContain('cpuScore')
     expect(defaultVisibleColumns.server).toContain('cpuScore')
   })
+
+  it('硬件默认列不展示类别/子类/显卡/操作系统/采购/供应商/保修/位置等字段', () => {
+    const hidden = [
+      'category',
+      'deviceType',
+      'graphicsCard',
+      'operatingSystem',
+      'purchaseDate',
+      'price',
+      'supplier',
+      'warrantyExpiry',
+      'location',
+      'assetLocation',
+    ]
+    for (const key of hidden) {
+      expect(defaultVisibleColumns.hardware).not.toContain(key)
+      expect(DEFAULT_ASSET_COLUMN_PREFERENCES.hardware).not.toContain(key)
+    }
+  })
 })

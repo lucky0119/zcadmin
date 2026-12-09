@@ -8,6 +8,7 @@ import OverviewSection from './home/sections/OverviewSection.vue'
 import HardwareSection from './home/sections/HardwareSection.vue'
 import LoansSection from './home/sections/LoansSection.vue'
 import ReportsSection from './home/sections/ReportsSection.vue'
+import PasswordNotesSection from './home/sections/PasswordNotesSection.vue'
 import AuditSection from './home/sections/AuditSection.vue'
 import LabelPrintSection from './home/sections/LabelPrintSection.vue'
 import PlanSection from './home/sections/PlanSection.vue'
@@ -52,7 +53,7 @@ onMounted(ws.loadData)
           <a-menu-item key="loans">领用归还</a-menu-item>
           <a-menu-item key="keyboardMouse">键鼠登记</a-menu-item>
           <a-menu-item key="repairs">维修记录</a-menu-item>
-          <a-menu-item key="reports">数据报表</a-menu-item>
+          <a-menu-item key="reports">密码笔记</a-menu-item>
           <a-menu-item key="labels">标签打印</a-menu-item>
           <a-menu-item key="audit">操作审计</a-menu-item>
           <a-menu-item key="plan">编号规则</a-menu-item>
@@ -117,9 +118,9 @@ onMounted(ws.loadData)
 
         <KeyboardMouseSection v-else-if="ws.activeSection === 'keyboardMouse'" />
 
-        <ReportsSection
-          v-else-if="ws.activeSection === 'reports' || ws.activeSection === 'categories'"
-        />
+        <PasswordNotesSection v-else-if="ws.activeSection === 'reports'" />
+
+        <ReportsSection v-else-if="ws.activeSection === 'categories'" />
 
         <LabelPrintSection v-else-if="ws.activeSection === 'labels'" />
         <AuditSection v-else-if="ws.activeSection === 'audit'" />

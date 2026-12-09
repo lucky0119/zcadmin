@@ -67,6 +67,7 @@ const visibleLoanColumns = computed<TableColumnsType<Asset>>(() =>
   withCellHierarchy([
     { title: '资产编号', dataIndex: 'id', key: 'id', width: 145 },
     { title: '资产名称', dataIndex: 'name', key: 'name', width: 170 },
+    { title: '序列号', dataIndex: 'serialNumber', key: 'serialNumber', width: 160 },
     ...loanOptionalColumns
       .filter((column) => loanExtraColumns.value.includes(column.key))
       .map((column) => ({
@@ -107,7 +108,7 @@ const visibleLoanColumns = computed<TableColumnsType<Asset>>(() =>
           <a-input
             v-model:value="ws.loanSearch"
             allow-clear
-            placeholder="搜索资产、编号或借用人"
+            placeholder="搜索资产、编号、序列号或借用人"
             class="toolbar-search"
           />
           <a-select v-model:value="ws.loanFilter" class="toolbar-filter" aria-label="借用状态筛选">
@@ -144,11 +145,16 @@ const visibleLoanColumns = computed<TableColumnsType<Asset>>(() =>
           :data-source="ws.filteredLoanAssets"
           :loading="ws.loading"
           :pagination="{ defaultPageSize: 10, showTotal: (total: number) => `共 ${total} 条` }"
-          :scroll="{ x: 1180 }"
+          :scroll="{ x: 1340 }"
           row-key="id"
         >
           <template #bodyCell="{ column, record }">
-            <template v-if="column.key === 'condition'">
+            <template v-if="column.key === 'serialNumber'">
+              <span :class="{ 'cell-muted': !record.serialNumber }">{{
+                record.serialNumber || '—'
+              }}</span>
+            </template>
+            <template v-else-if="column.key === 'condition'">
               <span class="status-dot-text" :class="conditionDotClass(record.condition)">{{
                 record.condition || '良好'
               }}</span>
@@ -286,7 +292,7 @@ const visibleLoanColumns = computed<TableColumnsType<Asset>>(() =>
           <a-input
             v-model:value="ws.loanSearch"
             allow-clear
-            placeholder="搜索资产名称或编号"
+            placeholder="搜索资产名称、编号或序列号"
             class="toolbar-search"
           />
         </div>
@@ -295,11 +301,16 @@ const visibleLoanColumns = computed<TableColumnsType<Asset>>(() =>
           :data-source="ws.userAssets"
           :loading="ws.loading"
           :pagination="{ defaultPageSize: 10, showTotal: (total: number) => `共 ${total} 项` }"
-          :scroll="{ x: 930 }"
+          :scroll="{ x: 1090 }"
           row-key="id"
         >
           <template #bodyCell="{ column, record }">
-            <template v-if="column.key === 'loanStatus'">
+            <template v-if="column.key === 'serialNumber'">
+              <span :class="{ 'cell-muted': !record.serialNumber }">{{
+                record.serialNumber || '—'
+              }}</span>
+            </template>
+            <template v-else-if="column.key === 'loanStatus'">
               <a-tag v-if="record.borrower && !record.returned" color="blue">领用中</a-tag>
               <a-tag v-else-if="normalizeStatus(record.status) === '维修中'" color="orange"
                 >维修中</a-tag

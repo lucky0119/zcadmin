@@ -27,6 +27,9 @@ export const config = {
     encryptKey: process.env.FEISHU_ENCRYPT_KEY || '',
     // 卡片按钮点击/消息事件统一走这个路径，需在飞书开放平台「事件订阅」里填写
     eventsPath: '/api/feishu/events',
+    // 内网部署（无公网入口）时改用长连接：服务端主动连 wss://open.feishu.cn 收事件，
+    // 不需要公网 IP / 域名 / 证书。飞书后台「订阅方式」必须同时选「长连接」。
+    longConnection: process.env.FEISHU_LONG_CONNECTION === '1',
     // 内网/反代部署时页面上反射不出正确的公网地址，可用它显式指定（只影响页面展示与提示）
     publicEventsUrl: process.env.FEISHU_PUBLIC_EVENTS_URL || '',
     apiBase: process.env.FEISHU_API_BASE || 'https://open.feishu.cn',

@@ -3,6 +3,8 @@ import { apiRequest, jsonRequest } from './apiClient'
 export interface FeishuRuntimeSettings {
   enabled: boolean
   notifyOnReview: boolean
+  /** 飞书归还成功后是否私信管理员「谁还了什么」 */
+  notifyOnReturn: boolean
   maxListSize: number
   /** 管理员按需待办提醒开关：有待审批/到期/逾期事件才推送 */
   digestEnabled: boolean
@@ -34,6 +36,8 @@ export interface FeishuLastEvent {
   lastOpenIdTail: string
   lastText: string
   lastIp: string
+  /** http | websocket —— 最近这条事件从哪条链路进来 */
+  lastTransport?: string
   /** 真正来自用户操作的事件数（不含保存地址时的 url_verification） */
   businessEvents: number
   lastBusinessAt: string
@@ -70,7 +74,7 @@ export interface FeishuStatus {
   appId: string
   hasVerificationToken: boolean
   hasEncryptKey: boolean
-  /** 需要填到飞书开放平台「事件订阅」的请求地址 */
+  /** 需要填到飞书开放平台「事件订阅」的请求地址；长连接模式下无意义 */
   eventsUrl: string
   settings: FeishuRuntimeSettings
   boundUsers: FeishuBoundUser[]
@@ -79,6 +83,22 @@ export interface FeishuStatus {
   appMeta?: FeishuAppMeta | null
   /** 飞书是否有推送过事件；received=0 说明请求从未到达本服务 */
   lastEvent?: FeishuLastEvent
+  /** 本服务端的长连接状态：内网部署靠它收事件，不依赖公网回调地址 */
+  longConnection?: FeishuLongConnection
+}
+
+export interface FeishuLongConnection {
+  /** 是否开启了 FEISHU_LONG_CONNECTION */
+  enabled: boolean
+  /** idle / connecting / connected / reconnecting / error / disabled */
+  status: string
+  startedAt: string
+  connectedAt: string
+  lastEventAt: string
+  lastEventKind: string
+  lastError: string
+  events: number
+  reconnects: number
 }
 
 export interface FeishuTestResult {

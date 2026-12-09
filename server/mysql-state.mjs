@@ -19,6 +19,7 @@ const settingKeys = [
   'softwareAssets',
   'virtualAssets',
   'keyboardMouseRecords',
+  'passwordNotes',
   'auditLogs',
   'notificationPreferences',
   'feishuSettings',
@@ -132,6 +133,7 @@ function parseState(rows, defaultState, initialized) {
   if (!Array.isArray(state.softwareAssets)) state.softwareAssets = []
   if (!Array.isArray(state.virtualAssets)) state.virtualAssets = []
   if (!Array.isArray(state.keyboardMouseRecords)) state.keyboardMouseRecords = []
+  if (!Array.isArray(state.passwordNotes)) state.passwordNotes = []
   if (!Array.isArray(state.auditLogs)) state.auditLogs = []
   if (!state.notificationPreferences || typeof state.notificationPreferences !== 'object') {
     state.notificationPreferences = {

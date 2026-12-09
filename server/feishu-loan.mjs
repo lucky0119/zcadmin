@@ -51,16 +51,27 @@ export function normalizeEvent(payload) {
     return { kind: 'challenge', challenge: payload.challenge, eventId: '' }
   }
 
-  const eventType = payload.header?.event_type || payload.event?.type || payload.type || ''
-  const eventId = payload.header?.event_id || payload.uuid || payload.event_id || ''
+  // 两种投递形态：
+  // 1) HTTP 回调：{ schema, header: { event_type, event_id }, event: { ... } }
+  // 2) 长连接：飞书 SDK 的 EventDispatcher 会把 header 与 event **拍平成一层**，
+  //    事件体字段（sender / message / operator / action）与 header 字段同级，并注入 event_type。
+  //    早期只兼容形态 1，导致长连接收到的消息取不到 open_id，被业务层当「无发送者」静默丢弃。
+  const isFlat = !payload.header && !payload.event && typeof payload.event_type === 'string'
+  const header = isFlat
+    ? { event_type: payload.event_type, event_id: payload.event_id }
+    : (payload.header ?? {})
+  const body = isFlat ? payload : (payload.event ?? {})
+
+  const eventType = header.event_type || payload.event?.type || payload.type || ''
+  const eventId = header.event_id || payload.uuid || payload.event_id || ''
 
   if (eventType === 'im.message.receive_v1' || eventType === 'message') {
-    const message = payload.event?.message
+    const message = body.message
     if (message) {
       return {
         kind: 'message',
         eventId,
-        openId: payload.event?.sender?.sender_id?.open_id || '',
+        openId: body.sender?.sender_id?.open_id || '',
         chatId: message.chat_id || '',
         messageId: message.message_id || '',
         messageTime: Number(message.create_time) || 0,
@@ -71,16 +82,16 @@ export function normalizeEvent(payload) {
     return {
       kind: 'message',
       eventId,
-      openId: payload.event?.open_id || '',
-      chatId: payload.event?.open_chat_id || '',
-      messageId: payload.event?.open_message_id || '',
-      messageTime: Number(payload.event?.create_time) || 0,
-      text: typeof payload.event?.text === 'string' ? payload.event.text : '',
+      openId: body.open_id || '',
+      chatId: body.open_chat_id || '',
+      messageId: body.open_message_id || '',
+      messageTime: Number(body.create_time) || 0,
+      text: typeof body.text === 'string' ? body.text : '',
     }
   }
 
   if (eventType === 'card.action.trigger' || eventType === 'card_action') {
-    const event = payload.event ?? payload
+    const event = body
     return {
       kind: 'card',
       eventId,
@@ -518,7 +529,7 @@ async function resolveUser(state, openId) {
       await mutateState((draft) => {
         if (!draft.feishuUserLinks || typeof draft.feishuUserLinks !== 'object') draft.feishuUserLinks = {}
         draft.feishuUserLinks[openId] = {
-          ...(cached || {}),
+          ...cached,
           name: '',
           linkedAt: cached?.linkedAt || new Date().toISOString(),
           lastSeenAt: new Date().toISOString(),
@@ -972,6 +983,12 @@ async function handleCardAction(evt) {
   if (action === 'doReturn') {
     try {
       const { asset, borrower } = await doReturn(user, assetId)
+      // 归还成功后通知管理员「谁还了什么」；通知失败不影响归还结果
+      try {
+        await notifyAdminAssetReturned({ asset, borrower, operatorOpenId: user.openId })
+      } catch (error) {
+        console.error('[feishu] 归还通知管理员失败：', error.message)
+      }
       return {
         toast: { type: 'success', content: '已归还' },
         card: {
@@ -1024,6 +1041,8 @@ export async function handleFeishuEvent(payload) {
     return { status: 200, body: {} }
   }
   if (!evt.openId) {
+    // 以前这里静默返回 200，日志里看不出「事件结构没解析出来」，排查时极难发现
+    console.warn(`[feishu] 事件缺少 open_id，已忽略 kind=${evt.kind} eventType=${evt.eventType || '-'}`)
     return { status: 200, body: {} }
   }
 
@@ -1124,6 +1143,68 @@ export async function notifyLoanRequestReviewed(record, action) {
     console.warn(`飞书审批结果通知发送失败（open_id=${record.feishuOpenId}）：${error.message}`)
     return false
   }
+}
+
+/** 本地时间（Asia/Shanghai）格式化，用于通知卡片展示 */
+function formatDateTime(date = new Date()) {
+  const parts = new Intl.DateTimeFormat('zh-CN', {
+    timeZone: 'Asia/Shanghai',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).formatToParts(date)
+  const get = (type) => parts.find((part) => part.type === type)?.value ?? ''
+  return `${get('year')}-${get('month')}-${get('day')} ${get('hour')}:${get('minute')}`
+}
+
+/**
+ * 飞书归还成功后通知管理员：谁把哪台设备还回来了。
+ *
+ * 接收人复用待办提醒的 digestRecipients（姓名或 ou_ 开头的 open_id），
+ * 与 runDailyDigest 同源，管理员在设置页维护一次即两处生效。
+ * 归还人自己若也在接收人名单里则跳过，避免「自己通知自己」。
+ */
+export async function notifyAdminAssetReturned({ asset, borrower, operatorOpenId }) {
+  const current = await readStoredState()
+  const state = current.state
+  if (state.feishuSettings?.notifyOnReturn === false) {
+    return { sent: 0, skipped: true, reason: '归还通知已关闭' }
+  }
+  const { resolved, missing } = resolveRecipients(state)
+  const recipients = resolved.filter((item) => item.openId !== operatorOpenId)
+  if (!recipients.length) {
+    return { sent: 0, skipped: true, reason: '没有可解析的管理员接收人', missing }
+  }
+  const body = card({
+    title: '资产归还提醒',
+    template: 'orange',
+    elements: [
+      md(
+        [
+          `归还人：**${borrower}**`,
+          `资产：**${asset.name}**`,
+          `编号：${asset.id}`,
+          `归还时间：${formatDateTime()}`,
+        ].join('\n'),
+      ),
+      hr(),
+      note('设备已释放为在库，请核对实物并完成核销。'),
+    ],
+  })
+  const errors = []
+  let sent = 0
+  for (const { openId } of recipients) {
+    try {
+      await sendCardToOpenId(openId, body)
+      sent += 1
+    } catch (error) {
+      errors.push(`open_id …${openId.slice(-6)}：${error.message}`)
+    }
+  }
+  return { sent, recipients: recipients.map((item) => item.name), missing, errors }
 }
 
 /** 立即给某个 open_id 推一张「通道正常」的测试卡片 */

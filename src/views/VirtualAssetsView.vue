@@ -6,6 +6,7 @@ import ImportPreviewModal, { type ImportPreviewRow } from '../components/ImportP
 import { dataImportApi, virtualAssetApi } from '../services/assetApi'
 import type { VirtualAsset, VirtualCategory, VirtualStatus } from '../services/assetTypes'
 import { daysUntil } from '../services/assetDashboard'
+import { matchKeyword } from '../services/keywordMatch'
 import { downloadCsv } from '../services/exportCsv'
 import {
   hasSpreadsheetCell,
@@ -289,17 +290,15 @@ const columns: TableColumnsType<VirtualAsset> = [
 const filteredRows = computed(() => {
   const query = keyword.value.trim().toLocaleLowerCase()
   return rows.value.filter((row) => {
-    const matchesText =
-      !query ||
-      [
-        row.id,
-        row.name,
-        row.account,
-        row.manager,
-        row.business,
-        row.provider ?? '',
-        row.notes ?? '',
-      ].some((value) => value.toLocaleLowerCase().includes(query))
+    const matchesText = matchKeyword(query, [
+      row.id,
+      row.name,
+      row.account,
+      row.manager,
+      row.business,
+      row.provider,
+      row.notes,
+    ])
     const matchesCategory = categoryFilter.value === 'all' || row.category === categoryFilter.value
     const matchesStatus = statusFilter.value === 'all' || row.status === statusFilter.value
     const matchesReminder = !onlyReminder.value || isReminderDue(row)

@@ -11,6 +11,7 @@ import type {
   SoftwareStatus,
 } from '../services/assetTypes'
 import { daysUntil } from '../services/assetDashboard'
+import { matchKeyword } from '../services/keywordMatch'
 import { downloadCsv } from '../services/exportCsv'
 import {
   hasSpreadsheetCell,
@@ -127,17 +128,15 @@ const columns = computed<TableColumnsType<SoftwareAsset>>(() => {
 const filteredRows = computed(() => {
   const query = keyword.value.trim().toLocaleLowerCase()
   return rows.value.filter((row) => {
-    const matchesText =
-      !query ||
-      [
-        row.id,
-        row.name,
-        row.version,
-        row.supplier,
-        row.assignedUsers,
-        row.assignedDepartments,
-        row.notes ?? '',
-      ].some((value) => value.toLocaleLowerCase().includes(query))
+    const matchesText = matchKeyword(query, [
+      row.id,
+      row.name,
+      row.version,
+      row.supplier,
+      row.assignedUsers,
+      row.assignedDepartments,
+      row.notes,
+    ])
     const matchesCategory = categoryFilter.value === 'all' || row.category === categoryFilter.value
     const matchesStatus = statusFilter.value === 'all' || row.status === statusFilter.value
     return matchesText && matchesCategory && matchesStatus
@@ -206,6 +205,9 @@ function exportSoftwareCsv() {
       '状态',
       '使用人',
       '使用部门',
+      '备注',
+      '供应商链接',
+      '采购日期',
     ],
     filteredRows.value.map((row) => [
       row.id,
@@ -221,6 +223,9 @@ function exportSoftwareCsv() {
       row.status,
       row.assignedUsers,
       row.assignedDepartments,
+      row.notes ?? '',
+      row.supplierUrl ?? '',
+      row.purchaseDate ?? '',
     ]),
   )
   void message.success(`已导出 ${filteredRows.value.length} 条软件资产记录`)
@@ -311,7 +316,7 @@ function importSoftware(file: File): false {
           licenseUsed,
           expiryDate,
           supplier: fallback(['供应商'], existing?.supplier),
-          supplierUrl: existing?.supplierUrl ?? '',
+          supplierUrl: fallback(['供应商链接'], existing?.supplierUrl),
           price,
           assignedUsers: fallback(['使用人', '分配使用人'], existing?.assignedUsers),
           assignedDepartments: fallback(
@@ -320,7 +325,7 @@ function importSoftware(file: File): false {
           ),
           status,
           notes: fallback(['备注'], existing?.notes),
-          purchaseDate: existing?.purchaseDate,
+          purchaseDate: fallback(['采购日期'], existing?.purchaseDate),
         } satisfies SoftwareAsset
       })
       const importedRows = parsed.records

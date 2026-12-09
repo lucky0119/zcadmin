@@ -1403,3 +1403,335 @@ select {
   line-height: 22px;
   padding-inline: 8px;
 }
+
+/* ===== 密码笔记 ===== */
+.password-gate {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 60vh;
+  padding: 40px 16px;
+}
+
+.password-gate-card {
+  width: 100%;
+  max-width: 380px;
+  text-align: center;
+  border-radius: 14px;
+  box-shadow: 0 18px 48px rgba(36, 35, 56, 0.12);
+}
+
+.password-gate-card .ant-card-body {
+  padding: 32px 28px 28px;
+}
+
+.password-gate-icon {
+  width: 56px;
+  height: 56px;
+  margin: 0 auto 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: rgba(104, 88, 214, 0.12);
+  color: #6858d6;
+  font-size: 24px;
+}
+
+.password-gate-card h2 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 700;
+  color: #242338;
+}
+
+.password-gate-hint {
+  margin: 6px 0 18px;
+  color: #777b8d;
+  font-size: 13px;
+}
+
+.password-gate-error {
+  margin: 10px 0 0;
+  color: #d4380d;
+  font-size: 13px;
+}
+
+.password-gate-card .ant-btn {
+  margin-top: 16px;
+}
+
+.password-note-search {
+  width: 220px;
+}
+
+.password-note-alert {
+  margin-bottom: 16px;
+}
+
+/* 卡片网格：一屏尽可能多放条目，替代原来的表格布局 */
+.password-notes-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.password-notes-count {
+  font-size: 13px;
+  color: #777b8d;
+}
+
+.password-notes-loading {
+  margin: 32px 0;
+  text-align: center;
+  font-size: 13px;
+  color: #8b8fa3;
+}
+
+.password-notes-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(258px, 1fr));
+  gap: 10px;
+}
+
+.password-note-card {
+  padding: 8px 10px 7px;
+  border: 1px solid #eceaf4;
+  border-radius: 10px;
+  background: #fff;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.password-note-card:hover {
+  border-color: rgba(104, 88, 214, 0.42);
+  box-shadow: 0 6px 18px rgba(36, 35, 56, 0.1);
+}
+
+.password-note-card-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.password-note-card-title {
+  flex: 1;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 20px;
+  color: #242338;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.password-note-card-title .anticon {
+  flex: none;
+  font-size: 12px;
+  color: #6858d6;
+}
+
+.password-note-card-actions {
+  flex: none;
+  opacity: 0;
+  transition: opacity 0.16s ease;
+}
+
+.password-note-card:hover .password-note-card-actions,
+.password-note-card:focus-within .password-note-card-actions {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .password-note-card-actions {
+    opacity: 1;
+  }
+}
+
+.password-note-card-actions .ant-btn,
+.password-note-card-row .ant-btn {
+  width: 20px;
+  height: 20px;
+  min-width: 20px;
+  padding: 0;
+  font-size: 12px;
+  color: #9a9eae;
+}
+
+.password-note-card-actions .ant-btn:hover,
+.password-note-card-row .ant-btn:hover {
+  color: #6858d6;
+}
+
+.password-note-card-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 21px;
+  font-size: 12px;
+}
+
+.password-note-card-icon {
+  flex: none;
+  font-size: 11px;
+  color: #c2c5d2;
+}
+
+.password-note-account,
+.password-note-secret-text {
+  flex: 1;
+  min-width: 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  line-height: 18px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.password-note-account {
+  color: #4b4f61;
+  cursor: copy;
+}
+
+.password-note-account:hover {
+  color: #6858d6;
+}
+
+.password-note-secret-text {
+  color: #6b7080;
+  letter-spacing: 1px;
+  cursor: pointer;
+}
+
+.password-note-secret-text.is-plain {
+  color: #242338;
+  letter-spacing: 0;
+  background: rgba(104, 88, 214, 0.1);
+  padding: 0 4px;
+  border-radius: 4px;
+}
+
+.password-note-card-meta {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 1px;
+  padding-left: 15px;
+  font-size: 11px;
+  line-height: 16px;
+  color: #9a9eae;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.password-note-remark {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.password-note-meta-dot {
+  flex: none;
+  color: #c2c5d2;
+}
+
+.password-note-empty {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  color: #b6b9c6;
+}
+
+.password-note-url {
+  flex: none;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: #6858d6;
+}
+
+.password-note-url:hover {
+  text-decoration: underline;
+}
+
+.password-note-form .ant-form-item {
+  margin-bottom: 14px;
+}
+
+.dark-theme .password-gate-card {
+  background: #1c1d24;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.45);
+}
+
+.dark-theme .password-gate-icon {
+  background: rgba(139, 124, 232, 0.18);
+  color: #a99cf0;
+}
+
+.dark-theme .password-gate-card h2 {
+  color: #e6e7eb;
+}
+
+.dark-theme .password-gate-hint {
+  color: #9a9eae;
+}
+
+.dark-theme .password-gate-error {
+  color: #ff7a45;
+}
+
+.dark-theme .password-note-card {
+  background: #1c1d24;
+  border-color: #2b2d38;
+}
+
+.dark-theme .password-note-card:hover {
+  border-color: rgba(139, 124, 232, 0.5);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+}
+
+.dark-theme .password-notes-count,
+.dark-theme .password-notes-loading {
+  color: #9a9eae;
+}
+
+.dark-theme .password-note-card-title {
+  color: #e6e7eb;
+}
+
+.dark-theme .password-note-card-title .anticon,
+.dark-theme .password-note-url {
+  color: #a99cf0;
+}
+
+.dark-theme .password-note-card-icon,
+.dark-theme .password-note-meta-dot {
+  color: #5c6070;
+}
+
+.dark-theme .password-note-account {
+  color: #c3c6d4;
+}
+
+.dark-theme .password-note-secret-text {
+  color: #9a9eae;
+}
+
+.dark-theme .password-note-secret-text.is-plain {
+  color: #e6e7eb;
+  background: rgba(139, 124, 232, 0.2);
+}
+
+.dark-theme .password-note-card-meta {
+  color: #7b7f8f;
+}
+
+.dark-theme .password-note-empty {
+  color: #5c6070;
+}

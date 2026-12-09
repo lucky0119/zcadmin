@@ -11,6 +11,7 @@ const status = ref<FeishuStatus | null>(null)
 const draft = ref({
   enabled: true,
   notifyOnReview: true,
+  notifyOnReturn: true,
   maxListSize: 8,
   digestEnabled: true,
   reminderDaysBefore: 1,
@@ -27,6 +28,7 @@ const dirty = computed(() => {
   return (
     current.enabled !== draft.value.enabled ||
     current.notifyOnReview !== draft.value.notifyOnReview ||
+    current.notifyOnReturn !== draft.value.notifyOnReturn ||
     current.maxListSize !== draft.value.maxListSize ||
     current.digestEnabled !== draft.value.digestEnabled ||
     current.reminderDaysBefore !== draft.value.reminderDaysBefore ||
@@ -79,12 +81,27 @@ async function submitName() {
   }
 }
 
+/**
+ * 本服务端是否在用长连接收事件。
+ * 内网部署没有公网入口，飞书只能通过 WS 下发事件，此时「请求地址」完全用不上。
+ */
+const longConnActive = computed(() => {
+  const lc = status.value?.longConnection
+  return Boolean(lc?.enabled && (lc.status === 'connected' || lc.status === 'reconnecting'))
+})
+
 /** 卡片按钮点击（card.action.trigger）走的是「回调配置」，和「事件配置」是两个独立的开关 */
 const cardCallback = computed(() => {
   const meta = status.value?.appMeta
   const mode = String(meta?.callbackType || '')
   const subscribed = meta?.hasCardCallback === true
   if (!meta || !mode) return { state: 'unknown' as const, mode, subscribed }
+  // 长连接已建立时，卡片回调同样走 WS，不再要求飞书往本站发 HTTP 请求
+  if (longConnActive.value) {
+    return subscribed
+      ? { state: 'ok' as const, mode: 'websocket', subscribed }
+      : { state: 'unsubscribed' as const, mode: 'websocket', subscribed }
+  }
   if (mode === 'websocket') return { state: 'longConn' as const, mode, subscribed }
   if (!subscribed) return { state: 'unsubscribed' as const, mode, subscribed }
   return { state: 'ok' as const, mode, subscribed }
@@ -104,8 +121,40 @@ const nameScope = computed(() => {
 const probe = computed(() => {
   const meta = status.value?.appMeta
   const last = status.value?.lastEvent
+  const lc = status.value?.longConnection
   const fmt = (iso?: string) => (iso ? new Date(iso).toLocaleString('zh-CN') : '-')
   const longConn = meta?.callbackType === 'websocket'
+
+  // 0) 长连接模式：事件不走 HTTP，lastEvent 永远是 0，必须按 WS 自己的计数判断
+  if (longConnActive.value) {
+    if (lc && lc.events > 0) {
+      const hint =
+        last && last.received > 0
+          ? `${last.lastOpenIdTail ? `，open_id …${last.lastOpenIdTail}` : ''}${last.lastText ? `，内容「${last.lastText}」` : ''}`
+          : ''
+      return {
+        type: 'success' as const,
+        message: `长连接已收到并受理 ${lc.events} 条飞书事件（最近 ${fmt(lc.lastEventAt)}）`,
+        detail: `最近类型 ${lc.lastEventKind || '-'}${hint}。若机器人仍不回复，多半是回复卡片被飞书拒绝，看下方日志。`,
+      }
+    }
+    // 重启只会清掉内存计数，持久化的历史记录仍在：此时不该报「配置可能没改」的警告
+    const seenBefore = last && last.businessEvents > 0
+    if (seenBefore) {
+      return {
+        type: 'info' as const,
+        message: `长连接已建立（${fmt(lc?.connectedAt)}），本次启动后还没收到新事件`,
+        detail: `上次收到飞书事件是 ${fmt(last.lastBusinessAt || last.lastAt)}，经由 ${
+          last.lastTransport === 'websocket' ? '长连接' : last.lastTransport === 'http' ? 'HTTP 回调' : '历史记录'
+        }。飞书侧订阅方式已是长连接，在单聊里发一句「借」即可验证，不需要重启服务。`,
+      }
+    }
+    return {
+      type: 'warning' as const,
+      message: '长连接已建立，但还没收到任何飞书事件',
+      detail: `服务端已连上飞书（${fmt(lc?.connectedAt)} 建立），但飞书侧「订阅方式」可能仍是「将事件发送至开发者服务器」。请到「事件与回调 → 事件配置」，把订阅方式改为「使用长连接接收事件」，并确认已添加 im.message.receive_v1；保存后在单聊里发「借」测试。`,
+    }
+  }
 
   // 1) 真正来过的业务事件：优先按结果判定
   if (last && last.businessEvents > 0) {
@@ -113,7 +162,7 @@ const probe = computed(() => {
       return {
         type: 'success' as const,
         message: `飞书事件已正常到达并受理（最近 ${fmt(last.lastBusinessAt)}）`,
-        detail: `最近类型 ${last.lastKind}${last.lastOpenIdTail ? `，open_id …${last.lastOpenIdTail}` : ''}${last.lastText ? `，内容「${last.lastText}」` : ''}。累计业务事件 ${last.businessEvents} 次。若机器人仍不回复，多半是回复卡片被飞书拒绝，看下方日志。`,
+        detail: `最近类型 ${last.lastKind}${last.lastOpenIdTail ? `，open_id …${last.lastOpenIdTail}` : ''}${last.lastText ? `，内容「${last.lastText}」` : ''}，经由 ${last.lastTransport === 'websocket' ? '长连接' : 'HTTP 回调'}。累计业务事件 ${last.businessEvents} 次。若机器人仍不回复，多半是回复卡片被飞书拒绝，看下方日志。`,
       }
     }
     return {
@@ -291,7 +340,7 @@ onMounted(load)
     >
       <template #description>
         <div>{{ probe.detail }}</div>
-        <div v-if="status?.lastEvent?.persisted" class="feishu-probe-note">
+        <div v-if="status?.lastEvent?.persisted && probe.type !== 'info'" class="feishu-probe-note">
           注：以上为上次服务运行时的记录；本次启动后还没收到新请求。
         </div>
       </template>
@@ -302,8 +351,12 @@ onMounted(load)
       type="error"
       show-icon
       style="margin-top: 12px"
-      message="卡片按钮点击走的是「长连接」，点按钮会提示「当前回调服务未在线」"
-      :description="`消息能正常收发（那走的是「事件配置」），但按钮点击属于「回调配置」，飞书侧当前是 ${cardCallback.mode}，不会请求本站。请到「事件与回调 → 回调配置」，把订阅方式改为「将回调发送至开发者服务器」，请求地址填上方同一个地址，并确认已订阅「卡片回传交互 card.action.trigger」；保存后若提示需发布，创建新版本发布即可。`"
+      message="卡片按钮点击走的是「长连接」，但服务端的长连接没有连上，点按钮会提示「当前回调服务未在线」"
+      :description="
+        status?.longConnection?.enabled
+          ? `服务端已开启长连接（FEISHU_LONG_CONNECTION=1），当前状态 ${status?.longConnection?.status || '-'}${status?.longConnection?.lastError ? `，原因：${status.longConnection.lastError}` : ''}。请确认服务器能访问 open.feishu.cn，改完配置后重启服务。`
+          : '飞书侧是「长连接」接收回调，而本服务端没有开启长连接（FEISHU_LONG_CONNECTION），永远收不到按钮点击。内网部署请在服务端开启长连接；有公网入口则到「事件与回调 → 回调配置」把订阅方式改为「将回调发送至开发者服务器」并订阅 card.action.trigger。'
+      "
     />
     <a-alert
       v-else-if="cardCallback.state === 'unsubscribed'"
@@ -317,7 +370,16 @@ onMounted(load)
     <a-divider style="margin: 16px 0" />
 
     <a-form layout="vertical">
-      <div class="feishu-field">
+      <div v-if="longConnActive" class="feishu-field">
+        <span class="feishu-field-label">事件接收方式</span>
+        <a-alert
+          type="success"
+          show-icon
+          message="已启用长连接（WebSocket），不需要填写回调地址"
+          :description="`服务端主动连到飞书，事件和卡片回调都从这条连接下发，因此内网部署、没有公网 IP 也能用。飞书后台「事件与回调 → 事件配置 → 订阅方式」必须选「使用长连接接收事件」，「回调配置」同样选长连接，否则事件仍会走 HTTP 推送到一个外网访问不到的地址。当前连接状态：${status?.longConnection?.status || '-'}，累计收到 ${status?.longConnection?.events ?? 0} 条事件。`"
+        />
+      </div>
+      <div v-else class="feishu-field">
         <span class="feishu-field-label">事件订阅请求地址（不是 Webhook）</span>
         <a-space wrap class="feishu-events-row">
           <a-input
@@ -334,19 +396,25 @@ onMounted(load)
       </div>
 
       <a-row :gutter="16">
-        <a-col :xs="24" :sm="8">
+        <a-col :xs="24" :sm="6">
           <a-form-item label="启用飞书领用">
             <a-switch v-model:checked="draft.enabled" />
             <span class="feishu-hint">关闭后机器人只回提示，不再受理申请</span>
           </a-form-item>
         </a-col>
-        <a-col :xs="24" :sm="8">
+        <a-col :xs="24" :sm="6">
           <a-form-item label="审批结果私信通知">
             <a-switch v-model:checked="draft.notifyOnReview" />
             <span class="feishu-hint">批准或拒绝后推一张卡片给申请人</span>
           </a-form-item>
         </a-col>
-        <a-col :xs="24" :sm="8">
+        <a-col :xs="24" :sm="6">
+          <a-form-item label="归还通知管理员">
+            <a-switch v-model:checked="draft.notifyOnReturn" />
+            <span class="feishu-hint">有人点归还后私信待办接收人，告知谁还了什么</span>
+          </a-form-item>
+        </a-col>
+        <a-col :xs="24" :sm="6">
           <a-form-item label="单次展示设备数">
             <a-input-number
               v-model:value="draft.maxListSize"
@@ -354,7 +422,7 @@ onMounted(load)
               :max="20"
               style="width: 100%"
             />
-            <span class="feishu-hint">列表按 CPU 性能排序，超出部分提示用「借 资产编号」定位</span>
+            <span class="feishu-hint">列表按 CPU 性能排序，超出部分用「借 资产编号」定位</span>
           </a-form-item>
         </a-col>
       </a-row>

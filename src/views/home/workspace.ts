@@ -25,6 +25,7 @@ import { downloadCsv } from '../../services/exportCsv'
 import {
   buildDashboardMetrics,
   daysUntil,
+  hasCurrentOwner,
   isAssetLendable,
   normalizeStatus,
 } from '../../services/assetDashboard'
@@ -34,6 +35,7 @@ import {
   sitePreferences,
 } from '../../services/settingsApi'
 import { brandModelOf, classOf } from '../../services/hardwareFields'
+import { matchKeyword } from '../../services/keywordMatch'
 import {
   buildAssetFormFields,
   createEmptyAsset,
@@ -167,27 +169,25 @@ export function createAssetWorkspace() {
     const keyword = assetSearch.value.trim().toLocaleLowerCase()
     const rows = activeSection.value === 'repairs' ? repairAssets.value : classAssets.value
     return rows.filter((asset) => {
-      const matchesText =
-        !keyword ||
-        [
-          asset.id,
-          asset.name,
-          asset.category,
-          asset.owner,
-          asset.location,
-          asset.manager ?? '',
-          asset.brand ?? '',
-          asset.model ?? '',
-          brandModelOf(asset),
-          asset.serialNumber ?? '',
-          asset.hostname ?? '',
-          asset.managementIp ?? '',
-          asset.macAddress ?? '',
-          asset.department ?? '',
-          asset.supplier ?? '',
-          asset.assetLocation ?? '',
-          asset.notes ?? '',
-        ].some((value) => String(value).toLocaleLowerCase().includes(keyword))
+      const matchesText = matchKeyword(keyword, [
+        asset.id,
+        asset.name,
+        asset.category,
+        asset.owner,
+        asset.location,
+        asset.manager,
+        asset.brand,
+        asset.model,
+        brandModelOf(asset),
+        asset.serialNumber,
+        asset.hostname,
+        asset.managementIp,
+        asset.macAddress,
+        asset.department,
+        asset.supplier,
+        asset.assetLocation,
+        asset.notes,
+      ])
       const matchesStatus = statusFilter.value === 'all' || asset.status === statusFilter.value
       const matchesSupplier =
         supplierFilter.value === 'all' || asset.supplier === supplierFilter.value
@@ -206,32 +206,43 @@ export function createAssetWorkspace() {
         (loanFilter.value === 'overdue' && overdue) ||
         (loanFilter.value === 'repair' &&
           (normalizeStatus(asset.status) === '维修中' || asset.condition === '维修中'))
-      const matchesText =
-        !keyword ||
-        [asset.id, asset.name, asset.category, asset.borrower ?? '', asset.location].some((value) =>
-          value.toLocaleLowerCase().includes(keyword),
-        )
-      return classOf(asset) !== 'general' && matchesFilter && matchesText
+      const matchesText = matchKeyword(keyword, [
+        asset.id,
+        asset.name,
+        asset.serialNumber,
+        asset.category,
+        asset.borrower,
+        asset.location,
+      ])
+      return (
+        classOf(asset) !== 'general' && !hasCurrentOwner(asset) && matchesFilter && matchesText
+      )
     })
   })
   const userAssets = computed(() => {
     const keyword = loanSearch.value.trim().toLocaleLowerCase()
-    if (!keyword) return assets.value
-    return assets.value.filter((asset) =>
-      [asset.id, asset.name, asset.category, asset.borrower ?? '', asset.location ?? ''].some(
-        (value) => value.toLocaleLowerCase().includes(keyword),
-      ),
-    )
+    return assets.value.filter((asset) => {
+      if (hasCurrentOwner(asset)) return false
+      return matchKeyword(keyword, [
+        asset.id,
+        asset.name,
+        asset.serialNumber,
+        asset.category,
+        asset.borrower,
+        asset.location,
+      ])
+    })
   })
   const filteredLoanLogs = computed(() => {
     const keyword = logSearch.value.trim().toLocaleLowerCase()
     return loanLogs.value.filter((log) => {
       const matchesAction = logActionFilter.value === 'all' || log.action === logActionFilter.value
-      const matchesText =
-        !keyword ||
-        [log.assetId, log.assetName, log.borrower, log.operator].some((value) =>
-          value.toLocaleLowerCase().includes(keyword),
-        )
+      const matchesText = matchKeyword(keyword, [
+        log.assetId,
+        log.assetName,
+        log.borrower,
+        log.operator,
+      ])
       return matchesAction && matchesText
     })
   })
@@ -567,7 +578,10 @@ export function createAssetWorkspace() {
       '硬件资产台账',
       hardwareExportFields.map(([label]) => label),
       filteredAssets.value.map((asset) =>
-        hardwareExportFields.map(([, key]) => String(asset[key] ?? '')),
+        hardwareExportFields.map(([, key, format]) => {
+          const value = asset[key]
+          return format ? format(value) : String(value ?? '')
+        }),
       ),
     )
     void message.success(`已导出 ${filteredAssets.value.length} 条硬件资产记录`)

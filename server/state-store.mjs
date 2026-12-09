@@ -26,6 +26,9 @@ export const defaultState = () => ({
   softwareAssets: [],
   virtualAssets: [],
   keyboardMouseRecords: [],
+  // 密码笔记：{ id, title, account, password, url, remark, updatedAt }
+  // 页面门禁在前端（见 PasswordNotesSection.vue），数据本身随 state 持久化以便多端同步
+  passwordNotes: [],
   users: [],
   loanRequests: [],
   auditLogs: [],
@@ -40,8 +43,9 @@ export const defaultState = () => ({
   },
   displayPreferences: { theme: 'light', density: 'comfortable' },
   sitePreferences: { siteTitle: '毅弘资产云', logoDataUrl: '', adminDisplayName: 'admin' },
-  // 飞书领用：enabled 关闭后机器人只回提示；notifyOnReview 控制审批结果是否私信申请人
-  feishuSettings: { enabled: true, notifyOnReview: true, maxListSize: 8 },
+  // 飞书领用：enabled 关闭后机器人只回提示；notifyOnReview 控制审批结果是否私信申请人；
+  // notifyOnReturn 控制归还成功后是否私信管理员「谁还了什么」
+  feishuSettings: { enabled: true, notifyOnReview: true, notifyOnReturn: true, maxListSize: 8 },
   // open_id → { name, username, department, linkedAt, lastSeenAt }
   feishuUserLinks: {},
   // 管理员密码：passwordHash 为空表示「沿用环境变量 ADMIN_PASSWORD」（见 auth.mjs）。
