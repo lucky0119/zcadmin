@@ -35,6 +35,11 @@ export const config = {
     apiBase: process.env.FEISHU_API_BASE || 'https://open.feishu.cn',
     // 定时任务（到期提醒 / 按需待办）的独立密钥，不复用管理员会话，便于 cron 直接调用
     cronSecret: process.env.FEISHU_CRON_SECRET || '',
+    // 每天几点给管理员推「应还未还」卡片（本地时区，默认 18 点）
+    dueReminderHour: (() => {
+      const value = Number.parseInt(process.env.FEISHU_DUE_REMINDER_HOUR ?? '', 10)
+      return Number.isInteger(value) && value >= 0 && value <= 23 ? value : 18
+    })(),
     // 管理员姓名：待办提醒接收人，运行时从 feishuUserLinks 反查 open_id（也可用 ou_ 开头的 open_id）
     digestNames: (process.env.FEISHU_DIGEST_NAMES || '')
       .split(',')

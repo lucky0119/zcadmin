@@ -1570,9 +1570,119 @@ export async function runDailyDigest(options = {}) {
   }
 }
 
+/** 管理员「应还未还」卡：只列今天到期与已逾期的在借设备，催实物归还 */
+function dueReminderCard({ today, todayItems, overdueItems }) {
+  const elements = [
+    md(`**今天应还 ${todayItems.length} 台**　**逾期未还 ${overdueItems.length} 台**`),
+  ]
+  const block = (title, rows) => {
+    if (!rows.length) return
+    elements.push(hr(), md(`**${title}**\n${rows.join('\n')}`))
+  }
+  block(
+    '今天应还（尚未归还）',
+    todayItems
+      .slice(0, 8)
+      .map(({ asset }) => `· ${asset.borrower} · ${asset.name}（${asset.id}）`)
+      .concat(todayItems.length > 8 ? `…另有 ${todayItems.length - 8} 台` : []),
+  )
+  block(
+    '逾期未还',
+    overdueItems
+      .slice(0, 8)
+      .map(({ asset, left }) => `· ${asset.borrower} · ${asset.name}（逾期 ${-left} 天）`)
+      .concat(overdueItems.length > 8 ? `…另有 ${overdueItems.length - 8} 台` : []),
+  )
+  elements.push(hr())
+  const siteUrl = adminSiteUrl()
+  if (siteUrl) elements.push(actions([button('打开资产管理后台', null, 'primary', siteUrl)]))
+  elements.push(note(`每天 ${config.feishu.dueReminderHour}:00 自动检查；设备归还后不再出现在这张卡里。`))
+  return card({
+    title: `待还设备提醒 · ${today}`,
+    template: overdueItems.length ? 'red' : 'orange',
+    elements,
+  })
+}
+
+/**
+ * 每天定时给管理员推「应还未还」卡片。
+ * 口径：在借（有领用人、未归还）且应还日 <= 今天；今天到期与逾期分开列。
+ * 一天只推一次（lastDueReminderDate 兜底），force=true 供手工补发/测试。
+ */
+export async function runDueTodayReminder(options = {}) {
+  const current = await readStoredState()
+  const state = current.state
+  const settings = state.feishuSettings ?? {}
+  const today = localDateKey()
+  if (settings.dueReminderEnabled === false) {
+    return { task: 'due-today', today, sent: 0, skipped: true, reason: '待还提醒已关闭' }
+  }
+  if (!options.force && settings.lastDueReminderDate === today) {
+    return { task: 'due-today', today, sent: 0, skipped: true, reason: '今日已推送' }
+  }
+
+  const todayItems = []
+  const overdueItems = []
+  let unresolved = 0
+  for (const asset of activeLoans(state)) {
+    const left = daysUntil(asset.dueDate, today)
+    if (left === null || left > 0) continue
+    if (left === 0) todayItems.push({ asset, left })
+    else overdueItems.push({ asset, left })
+    if (!openIdForLoan(state, asset)) unresolved += 1
+  }
+  if (!todayItems.length && !overdueItems.length) {
+    return { task: 'due-today', today, sent: 0, skipped: true, reason: '今天没有应还未还的设备' }
+  }
+
+  const { resolved, missing } = resolveRecipients(state)
+  if (!resolved.length) {
+    return {
+      task: 'due-today',
+      today,
+      sent: 0,
+      skipped: true,
+      reason: '没有可解析的管理员接收人（请先让管理员跟机器人说一次话）',
+      missing,
+    }
+  }
+
+  const body = dueReminderCard({ today, todayItems, overdueItems })
+  const errors = []
+  let sent = 0
+  for (const { openId } of resolved) {
+    try {
+      await sendCardToOpenId(openId, body)
+      sent += 1
+    } catch (error) {
+      errors.push(`open_id …${openId.slice(-6)}：${error.message}`)
+    }
+  }
+  // 全部失败不记日期，避免「推失败也算今天推过了」
+  if (sent > 0) {
+    await mutateState((draft) => {
+      draft.feishuSettings ??= {}
+      draft.feishuSettings.lastDueReminderDate = today
+      draft.feishuSettings.lastDueReminderAt = new Date().toISOString()
+    })
+  }
+  return {
+    task: 'due-today',
+    today,
+    sent,
+    todayDue: todayItems.length,
+    overdue: overdueItems.length,
+    recipients: resolved.map((item) => item.name),
+    unresolved,
+    missing,
+    errors,
+  }
+}
+
 /** cron 接口统一入口：task=all 时先提醒借用人，再给管理员推待办（无事件不推送） */
 export async function runCronTask(task, options = {}) {
   if (task === 'loan-reminders') return runLoanReminders(options)
+  if (task === 'due-today') return runDueTodayReminder(options)
   if (task === 'daily-digest') return runDailyDigest(options)
   if (task === 'all') {
     const reminders = await runLoanReminders(options)

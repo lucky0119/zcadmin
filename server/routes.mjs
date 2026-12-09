@@ -1083,6 +1083,13 @@ async function handleFeishuStatus(request, response) {
         ? settings.digestRecipients.filter((item) => typeof item === 'string')
         : [],
       lastCronRuns: settings.lastCronRuns ?? {},
+      /** 每天固定时点给管理员推「应还未还」卡（服务内置调度，不依赖 crontab） */
+      dueReminder: {
+        hour: config.feishu.dueReminderHour,
+        enabled: settings.dueReminderEnabled !== false,
+        lastDate: settings.lastDueReminderDate || '',
+        lastAt: settings.lastDueReminderAt || '',
+      },
     },
     boundUsers: Object.entries(links).map(([openId, link]) => ({
       // 仅系统管理员可见；open_id 是本应用内的用户标识，不含敏感信息
@@ -1181,8 +1188,8 @@ async function handleFeishuCron(request, response) {
   }
   const body = await readJson(request).catch(() => ({}))
   const task = isRecord(body) && typeof body.task === 'string' ? body.task : 'all'
-  if (!['all', 'loan-reminders', 'daily-digest'].includes(task)) {
-    sendJson(response, 400, { error: 'task 必须是 all / loan-reminders / daily-digest' })
+  if (!['all', 'loan-reminders', 'daily-digest', 'due-today'].includes(task)) {
+    sendJson(response, 400, { error: 'task 必须是 all / loan-reminders / daily-digest / due-today' })
     return
   }
   try {

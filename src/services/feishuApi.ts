@@ -13,6 +13,8 @@ export interface FeishuRuntimeSettings {
   /** 待办提醒接收人：姓名或 ou_ 开头的 open_id */
   digestRecipients: string[]
   lastCronRuns?: { reminders?: string; digest?: string }
+  /** 每天固定时点给管理员推「应还未还」卡（服务内置调度） */
+  dueReminder?: { hour: number; enabled: boolean; lastDate: string; lastAt: string }
 }
 
 export interface FeishuBoundUser {

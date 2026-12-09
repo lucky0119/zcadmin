@@ -431,7 +431,10 @@ onMounted(load)
         <a-col :xs="24" :sm="8">
           <a-form-item label="管理员待办提醒">
             <a-switch v-model:checked="draft.digestEnabled" />
-            <span class="feishu-hint">有待审批或到期/逾期时才推送，无事项不打扰</span>
+            <span class="feishu-hint"
+              >有待审批或到期/逾期时才推送；每天 {{ status?.settings.dueReminder?.hour ?? 18 }}:00
+              另推一张「应还未还」卡给接收人</span
+            >
           </a-form-item>
         </a-col>
         <a-col :xs="24" :sm="8">
@@ -459,13 +462,13 @@ onMounted(load)
         </a-col>
       </a-row>
       <a-alert
-        v-if="status?.settings.lastCronRuns?.reminders || status?.settings.lastCronRuns?.digest"
+        v-if="status"
         type="info"
         show-icon
         banner
         style="margin-bottom: 12px"
-        message="定时任务运行状态"
-        :description="`最近到期提醒：${status?.settings.lastCronRuns?.reminders || '未执行'}；最近待办提醒：${status?.settings.lastCronRuns?.digest || '未执行'}。服务器定时轮询，有事才推送、同一批事项不重复推送。`"
+        message="定时提醒运行状态"
+        :description="`最近到期提醒：${status?.settings.lastCronRuns?.reminders || '未执行'}；最近待办提醒：${status?.settings.lastCronRuns?.digest || '未执行'}。每天 ${status?.settings.dueReminder?.hour ?? 18}:00 自动给待办接收人推「应还未还」卡${status?.settings.dueReminder?.lastDate ? `，最近推送 ${status.settings.dueReminder.lastDate}` : '，尚未推送过'}。`"
       />
 
       <a-space>

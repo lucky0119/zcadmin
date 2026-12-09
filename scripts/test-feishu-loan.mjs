@@ -169,7 +169,7 @@ async function main() {
   await new Promise((resolve) => stub.listen(FEISHU_STUB_PORT, '127.0.0.1', resolve))
 
   const { handleFeishuEvent, normalizeEvent } = await import('../server/feishu-loan.mjs')
-  const { defaultState, readStoredState, mutateState } = await import('../server/state-store.mjs')
+  const { readStoredState, mutateState } = await import('../server/state-store.mjs')
 
   // 1b. 事件结构归一化
   // HTTP 回调是 { header, event } 嵌套；长连接被飞书 SDK 的 EventDispatcher 拍平成一层。
@@ -807,6 +807,49 @@ async function main() {
   ok('飞书生产格式（random+长度头）的密文能正确解密')
 
   encServer.kill()
+
+  // 12. 每天 18:00 的管理员「应还未还」卡
+  {
+    const { runDueTodayReminder } = await import('../server/feishu-loan.mjs')
+    await mutateState((draft) => {
+      draft.feishuUserLinks['ou_admin_0001'] = { name: '王管理', boundAt: new Date().toISOString() }
+      draft.feishuSettings.digestRecipients = ['王管理']
+      draft.feishuSettings.dueReminderEnabled = true
+      draft.feishuSettings.lastDueReminderDate = ''
+      const target = draft.assets.find((item) => item.id === 'A-003')
+      Object.assign(target, {
+        borrower: '李四',
+        dueDate: today,
+        returned: false,
+        status: '借出',
+        feishuOpenId: '',
+      })
+    })
+
+    const first = await runDueTodayReminder({ force: true })
+    assert.equal(first.sent, 1, '应给管理员推一张待还卡')
+    assert.equal(first.todayDue, 1, '今天到期未还应计入')
+    const payload = JSON.stringify(sent[sent.length - 1])
+    assert.ok(payload.includes('待还设备提醒'), '卡片标题应体现待还')
+    assert.ok(payload.includes('李四'), '卡片应列出借用人')
+    assert.ok(payload.includes('A-003'), '卡片应列出资产编号')
+
+    // 同一天再跑：已推送过就不重复轰炸
+    const second = await runDueTodayReminder()
+    assert.equal(second.skipped, true, '同日重复调用应跳过')
+    assert.equal(second.reason, '今日已推送')
+
+    // 今天就还了 → 18:00 不该再有内容
+    await mutateState((draft) => {
+      draft.feishuSettings.lastDueReminderDate = ''
+      const target = draft.assets.find((item) => item.id === 'A-003')
+      Object.assign(target, { returned: true, status: '在库', borrower: '' })
+    })
+    const third = await runDueTodayReminder()
+    assert.equal(third.skipped, true, '已归还不应再提醒')
+    assert.equal(third.reason, '今天没有应还未还的设备')
+    ok('每天 18:00 的应还未还提醒：只提醒今天到期/逾期，已归还与重复调用自动跳过')
+  }
 
   console.log(`\n全部 ${passed} 项通过`)
 }
