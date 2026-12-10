@@ -5,7 +5,6 @@ import {
   CheckCircleFilled,
   ClockCircleOutlined,
   DollarOutlined,
-  PlusOutlined,
   RightOutlined,
 } from '@ant-design/icons-vue'
 import { formatCurrency, formatDateTime, logColumns, overviewColumns, statusColor } from '../helpers'
@@ -20,7 +19,7 @@ const todoItems = computed(() => [
     label: '逾期未还 · 待催还',
     count: ws.dashboardMetrics.overdueCount,
     unit: '项',
-    accent: '#d8503f',
+    tone: 'red',
     icon: ClockCircleOutlined,
     action: () => ws.focusLoanTodo('records', 'overdue'),
   },
@@ -29,7 +28,7 @@ const todoItems = computed(() => [
     label: ws.canManage ? '领用申请 · 待审批' : '我的申请 · 待处理',
     count: ws.canManage ? ws.pendingRequestCount : 0,
     unit: '条',
-    accent: '#d99118',
+    tone: 'amber',
     icon: AuditOutlined,
     action: () => ws.focusLoanTodo('approve'),
   },
@@ -38,7 +37,7 @@ const todoItems = computed(() => [
     label: '即将到期 · 待确认归还',
     count: ws.dueSoonAssets.length,
     unit: '项',
-    accent: '#4a7fd1',
+    tone: 'blue',
     icon: ClockCircleOutlined,
     action: () => ws.focusLoanTodo('records', 'on-loan'),
   },
@@ -47,7 +46,7 @@ const todoItems = computed(() => [
     label: '未来一年 · 待续费支出',
     count: ws.renewalStats.software.count + ws.renewalStats.virtual.count,
     unit: '项',
-    accent: '#7d6fd9',
+    tone: 'purple',
     icon: DollarOutlined,
     action: () => ws.setSection('virtual'),
   },
@@ -82,12 +81,7 @@ const donutSegments = computed(() => {
       <h1>资产总览</h1>
       <p>硬件、软件授权与虚拟资源统一台账，资产规模与风险一屏掌握。</p>
     </div>
-    <a-space>
-      <a-button :loading="ws.loading" @click="ws.loadData">刷新数据</a-button>
-      <a-button type="primary" @click="ws.openCreateAsset"
-        ><template #icon><PlusOutlined /></template>登记资产</a-button
-      >
-    </a-space>
+    <a-button :loading="ws.loading" @click="ws.loadData">刷新数据</a-button>
   </div>
 
   <a-card :bordered="false" class="dashboard-todo">
@@ -107,8 +101,7 @@ const donutSegments = computed(() => {
         :key="item.key"
         type="button"
         class="todo-item"
-        :class="{ 'todo-item-empty': item.count === 0 }"
-        :style="{ '--todo-accent': item.accent }"
+        :class="[`tone-${item.tone}`, { 'todo-item-empty': item.count === 0 }]"
         :disabled="item.count === 0"
         @click="item.action()"
       >

@@ -164,15 +164,13 @@ const visibleLoanColumns = computed<TableColumnsType<Asset>>(() =>
               <span v-else class="cell-muted">—</span>
             </template>
             <template v-else-if="column.key === 'loanStatus'">
-              <a-tag
-                v-if="record.borrower && !record.returned"
-                :color="ws.isOverdue(record) ? 'red' : 'blue'"
-                >{{ ws.isOverdue(record) ? '已逾期' : '领用中' }}</a-tag
-              >
-              <a-tag v-else-if="normalizeStatus(record.status) === '维修中'" color="orange"
-                >维修中</a-tag
-              >
-              <a-tag v-else color="green">可领用</a-tag>
+              <span v-if="record.borrower && !record.returned" class="status-pill" :class="ws.isOverdue(record) ? 'overdue' : 'on-loan'">
+                <i class="glyph" />{{ ws.isOverdue(record) ? '已逾期' : '领用中' }}
+              </span>
+              <span v-else-if="normalizeStatus(record.status) === '维修中'" class="status-pill repair">
+                <i class="glyph" />维修中
+              </span>
+              <span v-else class="status-pill available"><i class="glyph" />可领用</span>
             </template>
             <template v-else-if="column.key === 'actions'">
               <a-space class="row-actions">
@@ -325,11 +323,13 @@ const visibleLoanColumns = computed<TableColumnsType<Asset>>(() =>
               }}</span>
             </template>
             <template v-else-if="column.key === 'loanStatus'">
-              <a-tag v-if="record.borrower && !record.returned" color="blue">领用中</a-tag>
-              <a-tag v-else-if="normalizeStatus(record.status) === '维修中'" color="orange"
-                >维修中</a-tag
-              >
-              <a-tag v-else color="green">可领用</a-tag>
+              <span v-if="record.borrower && !record.returned" class="status-pill on-loan">
+                <i class="glyph" />领用中
+              </span>
+              <span v-else-if="normalizeStatus(record.status) === '维修中'" class="status-pill repair">
+                <i class="glyph" />维修中
+              </span>
+              <span v-else class="status-pill available"><i class="glyph" />可领用</span>
             </template>
             <template v-else-if="column.key === 'cpuScore'">
               <CpuScoreCell v-if="isComputerDevice(record)" :asset="record" />
