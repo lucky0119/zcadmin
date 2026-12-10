@@ -11,10 +11,9 @@ const isDesktop = Boolean((window as unknown as { desktopApi?: unknown }).deskto
 const themeConfig = computed(() => ({
   algorithm: displayPreferences.theme === 'dark' ? antTheme.darkAlgorithm : antTheme.defaultAlgorithm,
   token: {
-    colorPrimary: displayPreferences.theme === 'dark' ? '#6c5bd6' : '#5746b8',
-    borderRadius: 9,
-    fontFamily:
-      "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', Roboto, sans-serif",
+    colorPrimary: '#6858d6',
+    borderRadius: 8,
+    fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif",
   },
 }))
 
@@ -24,7 +23,6 @@ onMounted(async () => {
 })
 
 watchEffect(() => {
-  document.documentElement.classList.toggle('ui-dark', displayPreferences.theme === 'dark')
   document.title = `${sitePreferences.siteTitle} · 资产管理`
 })
 </script>

@@ -60,7 +60,6 @@ import {
   Upload,
 } from 'ant-design-vue'
 import 'ant-design-vue/dist/reset.css'
-import './assets/apple-ui.css'
 
 import App from './App.vue'
 import router from './router'
