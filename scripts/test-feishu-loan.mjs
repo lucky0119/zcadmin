@@ -851,8 +851,34 @@ async function main() {
     })
     const third = await runDueTodayReminder()
     assert.equal(third.skipped, true, '已归还不应再提醒')
-    assert.equal(third.reason, '今天没有应还未还的设备')
-    ok('每天 18:00 的应还未还提醒：只提醒今天到期/逾期，已归还与重复调用自动跳过')
+    assert.ok(
+      third.reason.startsWith('今天没有应还未还的设备'),
+      '空内容应说明今天与未来窗口内都没有到期',
+    )
+
+    // 明天到期也要进卡：管理员要提前一天知道该催谁
+    await mutateState((draft) => {
+      draft.feishuSettings.lastDueReminderDate = ''
+      const target = draft.assets.find((item) => item.id === 'A-003')
+      const tomorrow = new Date()
+      tomorrow.setDate(tomorrow.getDate() + 1)
+      const pad = (n) => String(n).padStart(2, '0')
+      const dueKey = `${tomorrow.getFullYear()}-${pad(tomorrow.getMonth() + 1)}-${pad(tomorrow.getDate())}`
+      Object.assign(target, {
+        borrower: '李四',
+        dueDate: dueKey,
+        returned: false,
+        status: '借出',
+        feishuOpenId: '',
+      })
+    })
+    const soon = await runDueTodayReminder({ force: true })
+    assert.equal(soon.sent, 1, '明天到期也应给管理员推卡')
+    assert.equal(soon.dueSoon, 1, '明天到期应计入即将到期')
+    assert.equal(soon.todayDue, 0, '明天到期不应计入今天应还')
+    const soonPayload = JSON.stringify(sent[sent.length - 1])
+    assert.ok(soonPayload.includes('即将到期'), '卡片应出现即将到期分区')
+    ok('每天 18:00 的应还未还提醒：今天到期与即将到期都推，已归还与重复调用自动跳过')
   }
 
   console.log(`\n全部 ${passed} 项通过`)

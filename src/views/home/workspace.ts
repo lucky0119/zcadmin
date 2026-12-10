@@ -27,6 +27,7 @@ import {
   daysUntil,
   hasCurrentOwner,
   isAssetLendable,
+  lendableProblemOf,
   normalizeStatus,
 } from '../../services/assetDashboard'
 import {
@@ -215,7 +216,12 @@ export function createAssetWorkspace() {
         asset.location,
       ])
       return (
-        classOf(asset) !== 'general' && !hasCurrentOwner(asset) && matchesFilter && matchesText
+        classOf(asset) !== 'general' &&
+        // owner 只用来隐藏「台账里已分配使用人、并未借出」的设备；
+        // 一旦有借用人，借还流程必须接管，否则已借出的设备会被藏起来、无法归还
+        (borrowed || !hasCurrentOwner(asset)) &&
+        matchesFilter &&
+        matchesText
       )
     })
   })
@@ -498,7 +504,7 @@ export function createAssetWorkspace() {
   // ---- 领用申请（普通用户） ----
   function openLoanRequest(asset: Asset) {
     if (!isAssetLendable(asset)) {
-      void message.warning('该资产当前不可申请领用')
+      void message.warning(lendableProblemOf(asset) || '该资产当前不可申请领用')
       return
     }
     requestAsset.value = asset
@@ -787,11 +793,8 @@ export function createAssetWorkspace() {
   // ---- 借还登记（管理员） ----
   function openCheckout(asset: Asset) {
     if (!isAssetLendable(asset)) {
-      if (asset.borrower && !asset.returned) {
-        void message.warning('该资产当前已被领用')
-      } else {
-        void message.warning('通用、维修中或已报废的资产不能领用')
-      }
+      // 原因统一由规则模块给（含「已指定使用人」），不在视图里各自猜
+      void message.warning(lendableProblemOf(asset) || '该资产当前不可领用')
       return
     }
     selectedLoanAsset.value = asset

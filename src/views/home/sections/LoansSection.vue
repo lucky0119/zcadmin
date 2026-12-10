@@ -13,7 +13,7 @@ import {
   withCellHierarchy,
 } from '../helpers'
 import type { Asset } from '../../../services/assetApi'
-import { isAssetLendable, normalizeStatus } from '../../../services/assetDashboard'
+import { isAssetLendable, lendableProblemOf, normalizeStatus } from '../../../services/assetDashboard'
 import { isComputerDevice } from '../../../services/cpuDisplay'
 import CpuScoreCell from '../components/CpuScoreCell.vue'
 import { useWorkspace } from '../useWorkspace'
@@ -188,7 +188,7 @@ const visibleLoanColumns = computed<TableColumnsType<Asset>>(() =>
                   type="link"
                   size="small"
                   :disabled="!isAssetLendable(record)"
-                  :title="isAssetLendable(record) ? '' : '该资产暂不可领用'"
+                  :title="lendableProblemOf(record)"
                   @click="ws.openCheckout(record)"
                   >领用</a-button
                 >

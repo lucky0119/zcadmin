@@ -10,23 +10,10 @@ export function localDateKey(date = new Date()) {
 /**
  * 判定资产是否可被领用。
  *
- * 与前端 services/assetDashboard.ts 的 isActiveLoan() 保持同一口径：
- * 只要有借用人且未显式标记「已归还」，即视为占用中。
- * `returned` 缺省（历史备份、xlsx 导入、第三方写入的数据）同样按占用处理，
- * 否则会出现「台账显示有借用人、系统却允许再次申领并在审批时静默覆盖原借用人」。
+ * 规则本体已移到 server/lendable.mjs（HTTP 接口、审批、飞书、前端共用一份），
+ * 这里只做转发，保留原有 import 路径不破坏调用方。
  */
-export function isLendableAsset(asset) {
-  const assetClass = asset.assetClass ?? (asset.category === '办公家具' ? 'general' : 'hardware')
-  if (assetClass === 'general') return false
-  if (
-    ['维修中', '已报废', '报废'].includes(asset.status) ||
-    asset.condition === '维修中' ||
-    asset.condition === '已报废'
-  )
-    return false
-  if (asset.returned === true) return true
-  return !asset.borrower?.trim()
-}
+export { describeLendableProblem, isLendableAsset } from './lendable.mjs'
 
 export function validUsername(value) {
   return (
@@ -274,7 +261,21 @@ export function isVirtualAsset(value) {
       (typeof value.provider === 'string' && value.provider.length <= 150)) &&
     (value.notes === undefined || (typeof value.notes === 'string' && value.notes.length <= 2000)) &&
     (value.price === undefined ||
-      (typeof value.price === 'number' && Number.isFinite(value.price) && value.price >= 0))
+      (typeof value.price === 'number' && Number.isFinite(value.price) && value.price >= 0)) &&
+    (value.paymentMethod === undefined ||
+      (typeof value.paymentMethod === 'string' && value.paymentMethod.length <= 100)) &&
+    (value.autoRenew === undefined || value.autoRenew === '' || ['是', '否'].includes(value.autoRenew)) &&
+    (value.importance === undefined ||
+      value.importance === '' ||
+      ['高', '中', '低'].includes(value.importance)) &&
+    (value.checkFrequency === undefined ||
+      value.checkFrequency === '' ||
+      ['月度', '季度', '年度'].includes(value.checkFrequency)) &&
+    (value.entity === undefined ||
+      (typeof value.entity === 'string' && value.entity.length <= 500)) &&
+    (value.purpose === undefined || (typeof value.purpose === 'string' && value.purpose.length <= 200)) &&
+    (value.assignedUsers === undefined ||
+      (typeof value.assignedUsers === 'string' && value.assignedUsers.length <= 500))
   )
 }
 

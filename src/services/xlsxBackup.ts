@@ -1,30 +1,23 @@
 import * as XLSX from 'xlsx'
 import type { Asset, AssetSnapshot } from './assetApi'
 import type { KeyboardMouseRecord, SoftwareAsset, VirtualAsset } from './assetTypes'
+import {
+  ledgerFieldValue,
+  SOFTWARE_LEDGER_FIELDS,
+  VIRTUAL_LEDGER_FIELDS,
+  type LedgerFieldSpec,
+} from './ledgerFields'
 
-interface FieldSpec {
-  label: string
-  key: string
-  kind?: 'boolean' | 'number'
-  read?: (record: Record<string, unknown>) => string | number
-}
+type FieldSpec = LedgerFieldSpec
 
 interface SheetConfig<T> {
   sheetName: string
-  fields: FieldSpec[]
+  fields: readonly FieldSpec[]
   rows: T[]
 }
 
 function fieldValue(record: Record<string, unknown>, field: FieldSpec): string | number {
-  if (field.read) return field.read(record)
-  const value = record[field.key]
-  if (field.kind === 'boolean') return value ? '是' : '否'
-  if (field.kind === 'number') return typeof value === 'number' ? value : 0
-  return typeof value === 'string'
-    ? value
-    : value === undefined || value === null
-      ? ''
-      : String(value)
+  return ledgerFieldValue(record, field)
 }
 
 export function buildWorkbookSheets(
@@ -80,64 +73,14 @@ export function buildWorkbookSheets(
     {
       sheetName: '应用软件',
       rows: (snapshot.softwareAssets ?? []) as unknown as Array<Record<string, unknown>>,
-      fields: [
-        { label: '软件编号', key: 'id' },
-        { label: '软件名称', key: 'name' },
-        { label: '软件分类', key: 'category' },
-        { label: '版本号', key: 'version' },
-        { label: '授权类型', key: 'licenseType' },
-        { label: '授权总数', key: 'licenseTotal', kind: 'number' },
-        { label: '已使用授权', key: 'licenseUsed', kind: 'number' },
-        { label: '授权到期日', key: 'expiryDate' },
-        { label: '供应商', key: 'supplier' },
-        { label: '采购金额', key: 'price', kind: 'number' },
-        { label: '分配使用人', key: 'assignedUsers' },
-        { label: '分配使用部门', key: 'assignedDepartments' },
-        { label: '资产状态', key: 'status' },
-        { label: '供应商链接', key: 'supplierUrl' },
-        { label: '采购日期', key: 'purchaseDate' },
-        { label: '备注', key: 'notes' },
-      ],
+      // 列定义与 CSV 导出一份，见 services/ledgerFields.ts
+      fields: SOFTWARE_LEDGER_FIELDS,
     },
     {
       sheetName: '虚拟资产',
       rows: (snapshot.virtualAssets ?? []) as unknown as Array<Record<string, unknown>>,
-      fields: [
-        { label: '资源编号', key: 'id' },
-        { label: '资源名称', key: 'name' },
-        { label: '资源分类', key: 'category' },
-        { label: '账号', key: 'account' },
-        { label: '有效期截止', key: 'expiryDate' },
-        { label: '管理员', key: 'manager' },
-        { label: '关联业务', key: 'business' },
-        { label: '资源提供方', key: 'provider' },
-        { label: '年费用', key: 'price', kind: 'number' },
-        { label: '资产状态', key: 'status' },
-        {
-          label: '到期提醒',
-          key: 'reminder.enabled',
-          read: (row) => {
-            const reminder = row['reminder']
-            return reminder && typeof reminder === 'object' && 'enabled' in reminder
-              ? reminder.enabled
-                ? '是'
-                : '否'
-              : '否'
-          },
-        },
-        {
-          label: '提前提醒天数',
-          key: 'reminder.days',
-          kind: 'number',
-          read: (row) => {
-            const reminder = row['reminder']
-            return reminder && typeof reminder === 'object' && 'days' in reminder
-              ? Number(reminder.days) || 0
-              : 0
-          },
-        },
-        { label: '备注', key: 'notes' },
-      ],
+      // 列定义与 CSV 导出一份，见 services/ledgerFields.ts
+      fields: VIRTUAL_LEDGER_FIELDS,
     },
     {
       sheetName: '键鼠登记',
@@ -396,6 +339,13 @@ export function parseSnapshotFromXlsx(
         days: Math.max(0, Math.round(cellNumber(row, '提前提醒天数') || 30)),
       },
       notes: cell(row, '备注') || undefined,
+      paymentMethod: cell(row, '付费方式') || undefined,
+      autoRenew: (cell(row, '自动续费') || undefined) as VirtualAsset['autoRenew'],
+      importance: (cell(row, '重要程度') || undefined) as VirtualAsset['importance'],
+      checkFrequency: (cell(row, '检点频率') || undefined) as VirtualAsset['checkFrequency'],
+      entity: cell(row, '所属主体') || undefined,
+      purpose: cell(row, '用途') || undefined,
+      assignedUsers: cell(row, '使用人') || undefined,
     }
     return item
   })

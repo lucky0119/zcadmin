@@ -1,5 +1,10 @@
 import type { Asset, AssetLoanLog, AssetStatus } from './assetApi'
 import type { SoftwareAsset, VirtualAsset } from './assetTypes'
+import { softwareAssetStatus, virtualAssetStatus } from './expiryStatus'
+// 领用资格只有一份规则，在 server/lendable.mjs（前端按钮与接口/飞书同口径）
+import { describeLendableProblem, isLendableAsset } from '../../server/lendable.mjs'
+// 日期解析与天数换算只有一份实现，在 server/expiry-status.mjs（前后端共用）
+import { daysUntilDate, parseDateKey } from '../../server/expiry-status.mjs'
 
 export interface AssetCategorySummary {
   category: string
@@ -117,17 +122,6 @@ function toDateKey(date: Date): string {
   return `${year}-${month}-${day}`
 }
 
-function parseDateKey(value: string | undefined): Date | null {
-  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null
-  const year = Number(value.slice(0, 4))
-  const month = Number(value.slice(5, 7))
-  const day = Number(value.slice(8, 10))
-  const date = new Date(year, month - 1, day)
-  return date.getFullYear() === year && date.getMonth() === month - 1 && date.getDate() === day
-    ? date
-    : null
-}
-
 /** 统一资产状态口径：在库/已领用/借出 → 在用或闲置，报废 → 已报废 */
 export function normalizeStatus(status: string): AssetStatus {
   if (status === '报废') return '已报废'
@@ -137,28 +131,24 @@ export function normalizeStatus(status: string): AssetStatus {
 }
 
 export function daysUntil(value: string, now: Date = new Date()): number | null {
-  const date = parseDateKey(value)
-  if (!date) return null
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate())
-  return Math.round((date.getTime() - today.getTime()) / 86_400_000)
+  return daysUntilDate(value, now)
 }
 
 function monthKey(date: Date): string {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`
 }
 
+/**
+ * 资产是否可领用 —— 规则本体在 server/lendable.mjs，与 HTTP 借还接口、审批、飞书共用。
+ * owner 语义：独占使用人（非空即不可再借给他人）。
+ */
 export function isAssetLendable(asset: Asset): boolean {
-  const status = normalizeStatus(asset.status)
-  return (
-    (asset.assetClass ?? (asset.category === '办公家具' ? 'general' : 'hardware')) !== 'general' &&
-    !isActiveLoan(asset) &&
-    !hasCurrentOwner(asset) &&
-    status !== '维修中' &&
-    status !== '已报废' &&
-    asset.condition !== '维修中' &&
-    asset.condition !== '已报废' &&
-    asset.lendable !== '不可借用'
-  )
+  return isLendableAsset(asset)
+}
+
+/** 不可领用的原因，直接用于按钮禁用提示，避免前后端文案各写一套 */
+export function lendableProblemOf(asset: Asset): string {
+  return describeLendableProblem(asset)
 }
 
 export function buildDashboardMetrics(
@@ -292,31 +282,26 @@ export function buildDashboardMetrics(
     virtualCategoryMap.set(item.category, (virtualCategoryMap.get(item.category) ?? 0) + 1)
   }
   const reminders = virtualAssets
-    .filter((item) => item.reminder?.enabled && item.status !== '已停用')
-    .map((item) => ({ item, days: daysUntil(item.expiryDate, now) }))
-    .filter(
-      (entry): entry is { item: VirtualAsset; days: number } =>
-        entry.days !== null && entry.days <= entry.item.reminder.days,
-    )
-    .sort((left, right) => left.days - right.days)
+    .map((item) => ({ item, state: virtualAssetStatus(item, now) }))
+    .filter((entry) => entry.state.dueSoon && entry.state.days !== null)
+    .sort((left, right) => (left.state.days ?? 0) - (right.state.days ?? 0))
     .map((entry) => entry.item)
 
-  // 到期风险按到期日期计算（30 天内含已过期），不依赖手工维护的状态字段
-  const softwareExpiringCount = softwareAssets.filter((item) => {
-    if (item.status === '过期停用') return false
-    const days = daysUntil(item.expiryDate, now)
-    return days !== null && days <= 30
-  }).length
+  // 到期风险与列表口径一致：列表里显示「即将到期 / 已过期」的就是风险项。
+  // 之前这里另写了一套 30 天硬编码，导致按条配置 60 天窗口的资源在列表里标着
+  // 即将到期、却不进 KPI。
+  const isAtRisk = (state: { status: string; locked: boolean }) =>
+    !state.locked && state.status !== '正常'
+  const softwareExpiringCount = softwareAssets.filter((item) =>
+    isAtRisk(softwareAssetStatus(item, now)),
+  ).length
   const softwareExpiredCount = softwareAssets.filter((item) => {
-    if (item.status === '过期停用') return false
-    const days = daysUntil(item.expiryDate, now)
-    return days !== null && days < 0
+    const state = softwareAssetStatus(item, now)
+    return !state.locked && state.expired
   }).length
-  const virtualExpiringCount = virtualAssets.filter((item) => {
-    if (item.status === '已停用') return false
-    const days = daysUntil(item.expiryDate, now)
-    return days !== null && days <= 30
-  }).length
+  const virtualExpiringCount = virtualAssets.filter((item) =>
+    isAtRisk(virtualAssetStatus(item, now)),
+  ).length
 
   return {
     totalAssets,

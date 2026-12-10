@@ -1663,10 +1663,18 @@ export async function runDailyDigest(options = {}) {
   }
 }
 
-/** 管理员「应还未还」卡：只列今天到期与已逾期的在借设备，催实物归还 */
-function dueReminderCard({ today, todayItems, overdueItems }) {
+/** 管理员「应还未还」卡：今天到期、未来几天即将到期、已逾期，分三区催实物归还 */
+function dueReminderCard({ today, todayItems, dueSoonItems, overdueItems, windowDays }) {
   const elements = [
-    md(`**今天应还 ${todayItems.length} 台**　**逾期未还 ${overdueItems.length} 台**`),
+    md(
+      [
+        `**今天应还 ${todayItems.length} 台**`,
+        dueSoonItems.length ? `**即将到期 ${dueSoonItems.length} 台**` : '',
+        `**逾期未还 ${overdueItems.length} 台**`,
+      ]
+        .filter(Boolean)
+        .join('\u3000'),
+    ),
   ]
   const block = (title, rows) => {
     if (!rows.length) return
@@ -1678,6 +1686,13 @@ function dueReminderCard({ today, todayItems, overdueItems }) {
       .slice(0, 8)
       .map(({ asset }) => `· ${asset.borrower} · ${asset.name}（${asset.id}）`)
       .concat(todayItems.length > 8 ? `…另有 ${todayItems.length - 8} 台` : []),
+  )
+  block(
+    `即将到期（${windowDays} 天内，尚未归还）`,
+    dueSoonItems
+      .slice(0, 8)
+      .map(({ asset, left }) => `· ${asset.borrower} · ${asset.name}（${left} 天后到期）`)
+      .concat(dueSoonItems.length > 8 ? `…另有 ${dueSoonItems.length - 8} 台` : []),
   )
   block(
     '逾期未还',
@@ -1692,14 +1707,15 @@ function dueReminderCard({ today, todayItems, overdueItems }) {
   elements.push(note(`每天 ${config.feishu.dueReminderHour}:00 自动检查；设备归还后不再出现在这张卡里。`))
   return card({
     title: `待还设备提醒 · ${today}`,
-    template: overdueItems.length ? 'red' : 'orange',
+    template: overdueItems.length ? 'red' : todayItems.length ? 'orange' : 'blue',
     elements,
   })
 }
 
 /**
  * 每天定时给管理员推「应还未还」卡片。
- * 口径：在借（有领用人、未归还）且应还日 <= 今天；今天到期与逾期分开列。
+ * 口径：在借（有领用人、未归还）且应还日落在「未来 windowDays 天内」——
+ * 今天到期单列、逾期单列，其余（含明天）进「即将到期」，让管理员提前一天知道该催谁。
  * 一天只推一次（lastDueReminderDate 兜底），force=true 供手工补发/测试。
  */
 export async function runDueTodayReminder(options = {}) {
@@ -1714,18 +1730,27 @@ export async function runDueTodayReminder(options = {}) {
     return { task: 'due-today', today, sent: 0, skipped: true, reason: '今日已推送' }
   }
 
+  const windowDays = reminderDaysBefore(state)
   const todayItems = []
+  const dueSoonItems = []
   const overdueItems = []
   let unresolved = 0
   for (const asset of activeLoans(state)) {
     const left = daysUntil(asset.dueDate, today)
-    if (left === null || left > 0) continue
+    if (left === null || left > windowDays) continue
     if (left === 0) todayItems.push({ asset, left })
+    else if (left > 0) dueSoonItems.push({ asset, left })
     else overdueItems.push({ asset, left })
     if (!(await openIdForLoan(state, asset))) unresolved += 1
   }
-  if (!todayItems.length && !overdueItems.length) {
-    return { task: 'due-today', today, sent: 0, skipped: true, reason: '今天没有应还未还的设备' }
+  if (!todayItems.length && !dueSoonItems.length && !overdueItems.length) {
+    return {
+      task: 'due-today',
+      today,
+      sent: 0,
+      skipped: true,
+      reason: `今天没有应还未还的设备，未来 ${windowDays} 天内也没有即将到期的`,
+    }
   }
 
   const { resolved, missing } = await resolveRecipients(state)
@@ -1740,7 +1765,7 @@ export async function runDueTodayReminder(options = {}) {
     }
   }
 
-  const body = dueReminderCard({ today, todayItems, overdueItems })
+  const body = dueReminderCard({ today, todayItems, dueSoonItems, overdueItems, windowDays })
   const errors = []
   let sent = 0
   for (const { openId } of resolved) {
@@ -1764,6 +1789,7 @@ export async function runDueTodayReminder(options = {}) {
     today,
     sent,
     todayDue: todayItems.length,
+    dueSoon: dueSoonItems.length,
     overdue: overdueItems.length,
     recipients: resolved.map((item) => item.name),
     unresolved,

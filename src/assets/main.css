@@ -862,6 +862,16 @@ select {
   gap: 8px;
 }
 
+/* 虚拟资产列较多，字段面板用双列排布避免长滚动 */
+.virtual-column-popover .column-picker {
+  min-width: 300px;
+}
+
+.virtual-column-popover .column-picker .ant-checkbox-group {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 16px;
+}
+
 /* 表格辅助信息与告警色 */
 .cell-hint {
   margin-top: 2px;

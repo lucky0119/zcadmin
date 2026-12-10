@@ -1,11 +1,29 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { message, Modal, type TableColumnsType } from 'ant-design-vue'
-import { BellOutlined, ImportOutlined, PlusOutlined } from '@ant-design/icons-vue'
+import {
+  BellOutlined,
+  ImportOutlined,
+  PlusOutlined,
+  SettingOutlined,
+} from '@ant-design/icons-vue'
 import ImportPreviewModal, { type ImportPreviewRow } from '../components/ImportPreviewModal.vue'
 import { dataImportApi, virtualAssetApi } from '../services/assetApi'
-import type { VirtualAsset, VirtualCategory, VirtualStatus } from '../services/assetTypes'
+import {
+  VIRTUAL_AUTO_RENEW,
+  VIRTUAL_CHECK_FREQUENCIES,
+  VIRTUAL_IMPORTANCE,
+  type VirtualAsset,
+  type VirtualCategory,
+  type VirtualStatus,
+} from '../services/assetTypes'
 import { daysUntil } from '../services/assetDashboard'
+import { applyDerivedVirtualStatus, virtualAssetStatus } from '../services/expiryStatus'
+import {
+  VIRTUAL_LEDGER_FIELDS,
+  virtualFieldLabels,
+  virtualLedgerRow,
+} from '../services/ledgerFields'
 import { matchKeyword } from '../services/keywordMatch'
 import { downloadCsv } from '../services/exportCsv'
 import {
@@ -23,36 +41,8 @@ const emit = defineEmits<{ changed: [] }>()
 function exportVirtualCsv() {
   downloadCsv(
     '虚拟资产台账',
-    [
-      '资源编号',
-      '资源名称',
-      '分类',
-      '账号/主体',
-      '服务商',
-      '到期日',
-      '年费(元)',
-      '负责人',
-      '关联业务',
-      '状态',
-      '到期提醒',
-      '提前提醒天数',
-      '备注',
-    ],
-    filteredRows.value.map((row) => [
-      row.id,
-      row.name,
-      row.category,
-      row.account,
-      row.provider ?? '',
-      row.expiryDate,
-      row.price ?? 0,
-      row.manager,
-      row.business,
-      row.status,
-      row.reminder?.enabled ? '是' : '否',
-      row.reminder?.days ?? 30,
-      row.notes ?? '',
-    ]),
+    VIRTUAL_LEDGER_FIELDS.map((field) => field.label),
+    filteredRows.value.map((row) => virtualLedgerRow(row)),
   )
   void message.success(`已导出 ${filteredRows.value.length} 条虚拟资产记录`)
 }
@@ -83,8 +73,8 @@ function importVirtual(file: File): false {
 
         const name = value('资源名称')
         if (!name) throw new Error(`第 ${rowNumber} 行缺少资源名称`)
-        const categoryText = value('分类', '资源分类') || existing?.category || '域名'
-        const statusText = value('状态', '资产状态') || existing?.status || '正常'
+        const categoryText = value(...virtualFieldLabels('category')) || existing?.category || '域名'
+        const statusText = value(...virtualFieldLabels('status')) || existing?.status || '正常'
         if (!categories.includes(categoryText as VirtualCategory))
           throw new Error(`第 ${rowNumber} 行资源分类无效：${categoryText}`)
         if (!statuses.includes(statusText as VirtualStatus))
@@ -93,15 +83,21 @@ function importVirtual(file: File): false {
           labels.some((label) => hasSpreadsheetCell(row, label))
             ? value(...labels)
             : (previous ?? '')
+        // 列名在生成文件时才确定，所以先找到命中的那个表头再取值：
+        // 新导出用「年费用」，老文件是「年费(元)」或「年费」
+        const priceLabel = virtualFieldLabels('price').find((label) => hasSpreadsheetCell(row, label))
         const price = spreadsheetNumber(
           row,
-          hasSpreadsheetCell(row, '年费(元)') ? '年费(元)' : '年费',
+          priceLabel ?? '年费用',
           existing?.price ?? 0,
           rowNumber,
         )
+        const reminderDaysLabel = virtualFieldLabels('reminder.days').find((label) =>
+          hasSpreadsheetCell(row, label),
+        )
         const reminderDays = spreadsheetNumber(
           row,
-          '提前提醒天数',
+          reminderDaysLabel ?? '提前提醒天数',
           existing?.reminder.days ?? 30,
           rowNumber,
         )
@@ -112,39 +108,42 @@ function importVirtual(file: File): false {
           reminderDays > 365
         )
           throw new Error(`第 ${rowNumber} 行费用或提醒天数无效`)
-        const reminderLabel = hasSpreadsheetCell(row, '到期提醒')
-          ? '到期提醒'
-          : hasSpreadsheetCell(row, '提醒')
-            ? '提醒'
-            : ''
+        const reminderLabel =
+          virtualFieldLabels('reminder.enabled').find((label) => hasSpreadsheetCell(row, label)) ?? ''
         const reminderEnabled = reminderLabel
           ? spreadsheetBoolean(row, reminderLabel)
           : (existing?.reminder.enabled ?? true)
-        const expiryDate = fallback(['到期日', '有效期截止'], existing?.expiryDate)
-        const daysUntilExpiry = expiryDate ? daysUntil(expiryDate) : null
-        const status: VirtualStatus =
-          statusText === '已停用'
-            ? '已停用'
-            : daysUntilExpiry !== null && reminderEnabled && daysUntilExpiry <= reminderDays
-              ? '即将到期'
-              : '正常'
+        const expiryDate = fallback(virtualFieldLabels('expiryDate'), existing?.expiryDate)
+        // 状态不再信任表格里手填的值：以到期日 + 提醒窗口为准，只保留「已停用」这类人工终态
+        const status = virtualAssetStatus({
+          expiryDate,
+          reminder: { enabled: reminderEnabled, days: reminderDays },
+          status: statusText as VirtualStatus,
+        }).status
         return {
           ...existing,
           id,
           name,
           category: categoryText as VirtualCategory,
-          account: fallback(['账号/主体', '账号', '账号 / 主体'], existing?.account),
+          account: fallback(virtualFieldLabels('account'), existing?.account),
           expiryDate,
-          manager: fallback(['负责人', '管理员'], existing?.manager),
-          business: fallback(['关联业务'], existing?.business),
+          manager: fallback(virtualFieldLabels('manager'), existing?.manager),
+          business: fallback(virtualFieldLabels('business'), existing?.business),
           reminder: {
             enabled: reminderEnabled,
             days: reminderDays,
           },
           status,
-          provider: fallback(['服务商', '资源提供方'], existing?.provider),
+          provider: fallback(virtualFieldLabels('provider'), existing?.provider),
           price,
-          notes: fallback(['备注'], existing?.notes),
+          notes: fallback(virtualFieldLabels('notes'), existing?.notes),
+          paymentMethod: fallback(virtualFieldLabels('paymentMethod'), existing?.paymentMethod),
+          autoRenew: fallback(virtualFieldLabels('autoRenew'), existing?.autoRenew) as VirtualAsset['autoRenew'],
+          importance: fallback(virtualFieldLabels('importance'), existing?.importance) as VirtualAsset['importance'],
+          checkFrequency: fallback(virtualFieldLabels('checkFrequency'), existing?.checkFrequency) as VirtualAsset['checkFrequency'],
+          entity: fallback(virtualFieldLabels('entity'), existing?.entity),
+          purpose: fallback(virtualFieldLabels('purpose'), existing?.purpose),
+          assignedUsers: fallback(virtualFieldLabels('assignedUsers'), existing?.assignedUsers),
         } satisfies VirtualAsset
       })
       const importedRows = parsed.records
@@ -254,6 +253,10 @@ const categories: VirtualCategory[] = [
 ]
 const statuses: VirtualStatus[] = ['正常', '即将到期', '已停用']
 
+function enumOptions<T extends string>(values: readonly T[]) {
+  return values.map((value) => ({ label: value, value }))
+}
+
 function createEmptyVirtual(): VirtualAsset {
   return {
     id: `VA-${new Date().getFullYear()}-${String(Date.now()).slice(-4)}`,
@@ -268,24 +271,108 @@ function createEmptyVirtual(): VirtualAsset {
     provider: '',
     price: 0,
     notes: '',
+    paymentMethod: '',
+    autoRenew: '',
+    importance: '',
+    checkFrequency: '',
+    entity: '',
+    purpose: '',
+    assignedUsers: '',
   }
 }
 
 const draft = reactive<VirtualAsset>(createEmptyVirtual())
 
-const columns: TableColumnsType<VirtualAsset> = [
-  { title: '资源编号', dataIndex: 'id', key: 'id', width: 140 },
-  { title: '资源名称', dataIndex: 'name', key: 'name', width: 190 },
-  { title: '资源分类', dataIndex: 'category', key: 'category', width: 110 },
-  { title: '账号 / 标识', dataIndex: 'account', key: 'account', width: 200 },
-  { title: '有效期', dataIndex: 'expiryDate', key: 'expiryDate', width: 200 },
-  { title: '管理员', dataIndex: 'manager', key: 'manager', width: 110 },
-  { title: '关联业务', dataIndex: 'business', key: 'business', width: 170 },
-  { title: '到期提醒', key: 'reminder', width: 140 },
-  { title: '状态', key: 'status', width: 100 },
-  { title: '备注', dataIndex: 'notes', key: 'notes', width: 220 },
-  { title: '操作', key: 'actions', fixed: 'right', width: 120 },
+/** 台账列定义（操作列单独渲染，不参与显隐配置） */
+const ledgerFields = [
+  { key: 'name', label: '资源名称', width: 190 },
+  { key: 'account', label: '账号 / 标识', width: 190, ellipsis: true },
+  { key: 'expiryDate', label: '有效期', width: 190 },
+  { key: 'status', label: '状态', width: 110 },
+  { key: 'autoRenew', label: '自动续费', width: 110 },
+  { key: 'importance', label: '重要程度', width: 100 },
+  { key: 'manager', label: '管理员', width: 100 },
+  { key: 'business', label: '关联业务', width: 150 },
+  { key: 'id', label: '资源编号', width: 140 },
+  { key: 'category', label: '资源分类', width: 110 },
+  { key: 'reminder', label: '到期提醒', width: 140 },
+  { key: 'paymentMethod', label: '付费方式', width: 120 },
+  { key: 'checkFrequency', label: '检点频率', width: 110 },
+  { key: 'entity', label: '所属主体', width: 180, ellipsis: true },
+  { key: 'purpose', label: '用途', width: 160, ellipsis: true },
+  { key: 'assignedUsers', label: '使用人', width: 180, ellipsis: true },
+  { key: 'notes', label: '备注', width: 220, ellipsis: true },
 ]
+
+/** 默认折叠的列：元信息与人工登记项按需展开，首屏只留高频管理字段 */
+const DEFAULT_HIDDEN_COLUMN_KEYS = new Set<string>([
+  'id',
+  'category',
+  'reminder',
+  'paymentMethod',
+  'checkFrequency',
+  'entity',
+  'purpose',
+  'assignedUsers',
+  'notes',
+])
+
+const COLUMN_PREF_KEY = 'zcadmin.virtual-assets.columns.v1'
+const allColumnKeys: string[] = ledgerFields.map((field) => field.key)
+
+function defaultVisibleColumns() {
+  return allColumnKeys.filter((key) => !DEFAULT_HIDDEN_COLUMN_KEYS.has(key))
+}
+
+function loadVisibleColumns(): string[] {
+  const fallback = defaultVisibleColumns()
+  try {
+    const raw = localStorage.getItem(COLUMN_PREF_KEY)
+    if (!raw) return fallback
+    const parsed: unknown = JSON.parse(raw)
+    if (!Array.isArray(parsed)) return fallback
+    const kept = parsed.filter(
+      (key): key is string => typeof key === 'string' && allColumnKeys.includes(key),
+    )
+    // 资源名称是主列，被清空时回退默认值，避免出现空表头
+    return kept.includes('name') ? kept : fallback
+  } catch {
+    return fallback
+  }
+}
+
+const visibleColumns = ref<string[]>(loadVisibleColumns())
+const columnPickerOpen = ref(false)
+
+watch(visibleColumns, (next) => {
+  try {
+    localStorage.setItem(COLUMN_PREF_KEY, JSON.stringify(next))
+  } catch {
+    // 隐私模式下写入失败不影响使用
+  }
+})
+
+const columnOptions = ledgerFields.map((field) => ({ label: field.label, value: field.key }))
+
+const columns = computed<TableColumnsType<VirtualAsset>>(() => {
+  const visible = new Set(visibleColumns.value)
+  return [
+    ...ledgerFields
+      .filter((field) => visible.has(field.key))
+      .map((field) => ({
+        title: field.label,
+        dataIndex: field.key,
+        key: field.key,
+        width: field.width,
+        ellipsis: field.ellipsis ?? false,
+      })),
+    { title: '操作', key: 'actions', fixed: 'right' as const, width: 120 },
+  ]
+})
+
+const tableScrollX = computed(() =>
+  columns.value.reduce((total, column) => total + (Number(column.width) || 120), 0),
+)
 
 const filteredRows = computed(() => {
   const query = keyword.value.trim().toLocaleLowerCase()
@@ -298,9 +385,13 @@ const filteredRows = computed(() => {
       row.business,
       row.provider,
       row.notes,
+      row.paymentMethod,
+      row.entity,
+      row.purpose,
+      row.assignedUsers,
     ])
     const matchesCategory = categoryFilter.value === 'all' || row.category === categoryFilter.value
-    const matchesStatus = statusFilter.value === 'all' || row.status === statusFilter.value
+    const matchesStatus = statusFilter.value === 'all' || effectiveStatus(row) === statusFilter.value
     const matchesReminder = !onlyReminder.value || isReminderDue(row)
     return matchesText && matchesCategory && matchesStatus && matchesReminder
   })
@@ -313,10 +404,13 @@ function clearFilters() {
   onlyReminder.value = false
 }
 
+/** 到期日 + 提醒窗口 → 状态，统一走 services/expiryStatus（实现只有一份） */
+function effectiveStatus(row: VirtualAsset): VirtualStatus {
+  return virtualAssetStatus(row).status
+}
+
 function isReminderDue(row: VirtualAsset) {
-  if (!row.reminder?.enabled || row.status === '已停用') return false
-  const days = daysUntil(row.expiryDate)
-  return days !== null && days <= row.reminder.days
+  return virtualAssetStatus(row).dueSoon
 }
 
 function expiryText(row: VirtualAsset) {
@@ -327,9 +421,31 @@ function expiryText(row: VirtualAsset) {
   return `${row.expiryDate}（剩 ${days} 天）`
 }
 
-function statusColor(status: VirtualStatus) {
-  if (status === '正常') return 'green'
-  if (status === '即将到期') return 'orange'
+function statusTagColor(row: VirtualAsset) {
+  const state = virtualAssetStatus(row)
+  if (state.status === '已停用') return 'default'
+  if (state.status === '正常') return 'green'
+  return state.expired ? 'red' : 'orange'
+}
+
+function statusHint(row: VirtualAsset) {
+  const state = virtualAssetStatus(row)
+  if (state.status === '已停用') return '已停用，不再纳入到期提醒'
+  if (state.days === null) return '长期有效'
+  if (state.days < 0) return `已过期 ${Math.abs(state.days)} 天`
+  return state.status === '正常' ? `距到期还有 ${state.days} 天` : `距到期还剩 ${state.days} 天`
+}
+
+function autoRenewLabel(value: VirtualAsset['autoRenew']) {
+  if (value === '是') return '自动续费'
+  if (value === '否') return '手动续费'
+  return ''
+}
+
+function importanceColor(value: VirtualAsset['importance']) {
+  if (value === '高') return 'red'
+  if (value === '中') return 'orange'
+  if (value === '低') return 'blue'
   return 'default'
 }
 
@@ -375,30 +491,20 @@ async function saveRow() {
   }
   saving.value = true
   try {
-    const days = draft.expiryDate ? daysUntil(draft.expiryDate) : null
-    const reminderDays = Math.max(0, Math.floor(draft.reminder.days))
-    // 已停用保持人工判定；其余按有效期自动收敛为「即将到期 / 正常」
-    const status: VirtualStatus =
-      draft.status === '已停用'
-        ? '已停用'
-        : days !== null && draft.reminder.enabled && days <= reminderDays
-          ? '即将到期'
-          : '正常'
-    const payload: VirtualAsset = {
-      ...draft,
-      id: draft.id.trim(),
-      name: draft.name.trim(),
-      account: draft.account.trim(),
-      manager: draft.manager.trim(),
-      business: draft.business.trim(),
-      status,
-      reminder: {
-        enabled: draft.reminder.enabled,
-        days: reminderDays,
-      },
-      price: Number.isFinite(draft.price) ? draft.price : 0,
+    const reminder = {
+      enabled: draft.reminder.enabled,
+      days: Math.max(0, Math.floor(draft.reminder.days)),
     }
-    rows.value = await virtualAssetApi.save(payload)
+    const payload = applyDerivedVirtualStatus({ ...draft, reminder }).record
+    rows.value = await virtualAssetApi.save({
+      ...payload,
+      id: payload.id.trim(),
+      name: payload.name.trim(),
+      account: payload.account.trim(),
+      manager: payload.manager.trim(),
+      business: payload.business.trim(),
+      price: Number.isFinite(payload.price) ? payload.price : 0,
+    })
     modalOpen.value = false
     emit('changed')
     void message.success(editingId.value ? '虚拟资产已更新' : '虚拟资产已登记')
@@ -479,6 +585,21 @@ onMounted(loadRows)
         <template #icon><BellOutlined /></template>
         仅看到期提醒
       </a-button>
+      <a-popover
+        v-model:open="columnPickerOpen"
+        trigger="click"
+        placement="bottomRight"
+        overlay-class-name="virtual-column-popover"
+      >
+        <template #content>
+          <div class="column-picker">
+            <a-checkbox-group v-model:value="visibleColumns" :options="columnOptions" />
+          </div>
+        </template>
+        <a-button aria-label="字段显示设置"
+          ><template #icon><SettingOutlined /></template>字段显示</a-button
+        >
+      </a-popover>
       <a-tag>{{ filteredRows.length }} 条记录</a-tag>
       <a-button
         v-if="
@@ -503,7 +624,7 @@ onMounted(loadRows)
         showSizeChanger: true,
         showTotal: (total: number) => `共 ${total} 条`,
       }"
-      :scroll="{ x: 1600 }"
+      :scroll="{ x: tableScrollX }"
       row-key="id"
     >
       <template #bodyCell="{ column, record }">
@@ -524,9 +645,22 @@ onMounted(loadRows)
             提前 {{ record.reminder.days }} 天
           </a-tag>
         </template>
-        <template v-else-if="column.key === 'status'"
-          ><a-tag :color="statusColor(record.status)">{{ record.status }}</a-tag></template
-        >
+        <template v-else-if="column.key === 'status'">
+          <a-tooltip :title="statusHint(record)">
+            <a-tag :color="statusTagColor(record)">{{ effectiveStatus(record) }}</a-tag>
+          </a-tooltip>
+        </template>
+        <template v-else-if="column.key === 'autoRenew'">
+          <a-tag v-if="record.autoRenew === '是'" color="blue">{{ autoRenewLabel(record.autoRenew) }}</a-tag>
+          <a-tag v-else-if="record.autoRenew === '否'">{{ autoRenewLabel(record.autoRenew) }}</a-tag>
+          <span v-else class="cell-muted">—</span>
+        </template>
+        <template v-else-if="column.key === 'importance'">
+          <a-tag v-if="record.importance" :color="importanceColor(record.importance)">
+            {{ record.importance }}
+          </a-tag>
+          <span v-else class="cell-muted">—</span>
+        </template>
         <template v-else-if="column.key === 'actions'">
           <a-space class="row-actions">
             <a-button type="link" size="small" @click="openEdit(record)">编辑</a-button>
@@ -621,6 +755,59 @@ onMounted(loadRows)
               />
               <span>天提醒</span>
             </a-space>
+          </a-form-item>
+        </a-col>
+        <a-col :xs="24" :sm="12" :lg="8">
+          <a-form-item label="付费方式">
+            <a-input v-model:value="draft.paymentMethod" placeholder="如对公 / 对私 / 预存" />
+          </a-form-item>
+        </a-col>
+        <a-col :xs="24" :sm="12" :lg="8">
+          <a-form-item label="自动续费">
+            <a-select
+              v-model:value="draft.autoRenew"
+              allow-clear
+              placeholder="请选择"
+              :options="enumOptions(VIRTUAL_AUTO_RENEW)"
+            />
+          </a-form-item>
+        </a-col>
+        <a-col :xs="24" :sm="12" :lg="8">
+          <a-form-item label="重要程度">
+            <a-select
+              v-model:value="draft.importance"
+              allow-clear
+              placeholder="请选择"
+              :options="enumOptions(VIRTUAL_IMPORTANCE)"
+            />
+          </a-form-item>
+        </a-col>
+        <a-col :xs="24" :sm="12" :lg="8">
+          <a-form-item label="检点频率">
+            <a-select
+              v-model:value="draft.checkFrequency"
+              allow-clear
+              placeholder="请选择"
+              :options="enumOptions(VIRTUAL_CHECK_FREQUENCIES)"
+            />
+          </a-form-item>
+        </a-col>
+        <a-col :xs="24" :sm="12" :lg="16">
+          <a-form-item label="所属主体">
+            <a-input v-model:value="draft.entity" placeholder="如 毅弘电子商务 / 戴毅个人" />
+          </a-form-item>
+        </a-col>
+        <a-col :xs="24" :sm="12" :lg="8">
+          <a-form-item label="用途">
+            <a-input v-model:value="draft.purpose" placeholder="如 店铺有关邮箱 / 售后" />
+          </a-form-item>
+        </a-col>
+        <a-col :xs="24" :sm="12" :lg="16">
+          <a-form-item label="使用人">
+            <a-input
+              v-model:value="draft.assignedUsers"
+              placeholder="多人用「、」分隔，如 张三、李四"
+            />
           </a-form-item>
         </a-col>
         <a-col :span="24"

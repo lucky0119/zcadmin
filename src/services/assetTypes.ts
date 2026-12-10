@@ -128,7 +128,26 @@ export interface VirtualAsset {
   price?: number
   /** 备注 */
   notes?: string
+  /** 付费方式（对公 / 对私 / 预存 / 信用卡等，自由文本） */
+  paymentMethod?: string
+  /** 自动续费（是 / 否） */
+  autoRenew?: '是' | '否' | ''
+  /** 重要程度（高 / 中 / 低） */
+  importance?: '高' | '中' | '低' | ''
+  /** 检点频率（月度 / 季度 / 年度） */
+  checkFrequency?: '月度' | '季度' | '年度' | ''
+  /** 所属主体 */
+  entity?: string
+  /** 用途（企业邮箱等资源的业务用途） */
+  purpose?: string
+  /** 使用人（多人以「、」分隔） */
+  assignedUsers?: string
 }
+
+/** 虚拟资产扩展字段的枚举选项 */
+export const VIRTUAL_AUTO_RENEW = ['是', '否'] as const
+export const VIRTUAL_IMPORTANCE = ['高', '中', '低'] as const
+export const VIRTUAL_CHECK_FREQUENCIES = ['月度', '季度', '年度'] as const
 
 export type MouseType = '人体工学款' | '常规无线款' | '不需要无线鼠标'
 export type ComputerType = '台式' | '笔记本'

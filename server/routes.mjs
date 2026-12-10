@@ -22,6 +22,7 @@ import {
 import {
   describeAssetListProblem,
   describeAssetProblem,
+  describeLendableProblem,
   isAsset,
   isKeyboardMouseRecord,
   isLendableAsset,
@@ -38,6 +39,7 @@ import {
   validVirtualAssets,
 } from './validation.mjs'
 import { serveStatic } from './static.mjs'
+import { withDerivedSoftwareStatus, withDerivedVirtualStatus } from './expiry-status.mjs'
 import { sendTestNotification } from './notifications.mjs'
 import { checkFeishuConnection, decodeEventBody, getAppCallbackInfo } from './feishu.mjs'
 import { getFeishuLongConnectionState } from './feishu-ws.mjs'
@@ -643,15 +645,14 @@ async function handleAssetTransaction(request, response, session) {
       if (body.asset.borrower?.trim() !== borrower) {
         throw httpError('领用人信息与资产档案不一致', 400)
       }
-      if (
-        body.asset.assetClass === 'general' ||
-        (!body.asset.assetClass && body.asset.category === '办公家具') ||
-        ['维修中', '已报废', '报废'].includes(body.asset.status) ||
-        body.asset.condition === '维修中' ||
-        body.asset.condition === '已报废'
-      ) {
-        throw httpError('通用、维修中或已报废的资产不能领用', 409)
-      }
+      // 领用资格只有一份规则（server/lendable.mjs）。判定时把「本次要写入的借用人」摘掉，
+      // 否则即将借出的记录会被自己判成「已被占用」；owner（独占使用人）等条件照常生效。
+      const lendableProblem = describeLendableProblem({
+        ...(current ?? body.asset),
+        borrower: '',
+        returned: true,
+      })
+      if (lendableProblem) throw httpError(lendableProblem, 409)
       if (
         !isValidDateOnly(body.asset.loanDate) ||
         (body.asset.dueDate &&
@@ -743,12 +744,22 @@ async function handleVirtualAssetUpsert(request, response, session) {
     })
     return
   }
+  // 状态是「到期日 + 提醒窗口」的派生值，不接受调用方自报；写入前统一归一，
+  // 避免把与到期日矛盾的状态存进库（历史上攒了 17 条这种记录）
+  const record = withDerivedVirtualStatus(body).record
   const virtualAssets = await mutateState((draft) => {
     if (!Array.isArray(draft.virtualAssets)) draft.virtualAssets = []
-    const index = draft.virtualAssets.findIndex((item) => item.id === body.id)
-    if (index < 0) draft.virtualAssets.unshift(body)
-    else draft.virtualAssets[index] = body
-    appendAudit(draft, session, index < 0 ? '新增虚拟资产' : '编辑虚拟资产', '虚拟资产', body.name, body.id)
+    const index = draft.virtualAssets.findIndex((item) => item.id === record.id)
+    if (index < 0) draft.virtualAssets.unshift(record)
+    else draft.virtualAssets[index] = record
+    appendAudit(
+      draft,
+      session,
+      index < 0 ? '新增虚拟资产' : '编辑虚拟资产',
+      '虚拟资产',
+      record.name,
+      record.id,
+    )
     return draft.virtualAssets
   })
   sendJson(response, 200, virtualAssets)
@@ -791,6 +802,21 @@ async function handleKeyboardMouseDelete(id, response, session) {
     return draft.keyboardMouseRecords
   })
   sendJson(response, 200, records)
+}
+
+/**
+ * 批量导入与恢复备份共用的归一：status 由到期日派生，不信任文件里带的值。
+ * 只对虚拟资产/软件资产生效，其他台账没有派生状态。
+ */
+function normalizeExpiryStatusList(records, field) {
+  if (!Array.isArray(records)) return records
+  const normalizers = {
+    virtualAssets: withDerivedVirtualStatus,
+    softwareAssets: withDerivedSoftwareStatus,
+  }
+  const derive = normalizers[field]
+  if (!derive) return records
+  return records.map((record) => derive(record).record)
 }
 
 function mergeImportedRecords(current, incoming) {
@@ -858,7 +884,7 @@ async function handleDataImport(request, response, session) {
       ['virtualAssets', '虚拟资产'],
       ['keyboardMouseRecords', '键鼠登记'],
     ]) {
-      const incoming = body[field]
+      const incoming = normalizeExpiryStatusList(body[field], field)
       if (!incoming?.length) continue
       const collection = Array.isArray(draft[field]) ? draft[field] : []
       const merged = mergeImportedRecords(collection, incoming)
@@ -905,8 +931,8 @@ async function handleSnapshot(request, response, session) {
   const next = await mutateState((draft) => {
     draft.assets = body.assets
     draft.loanLogs = body.loanLogs
-    if (body.softwareAssets !== undefined) draft.softwareAssets = body.softwareAssets
-    if (body.virtualAssets !== undefined) draft.virtualAssets = body.virtualAssets
+    if (body.softwareAssets !== undefined) draft.softwareAssets = normalizeExpiryStatusList(body.softwareAssets, 'softwareAssets')
+    if (body.virtualAssets !== undefined) draft.virtualAssets = normalizeExpiryStatusList(body.virtualAssets, 'virtualAssets')
     if (body.keyboardMouseRecords !== undefined)
       draft.keyboardMouseRecords = body.keyboardMouseRecords
     appendAudit(draft, session, '导入备份', '系统', '全量数据', `${body.assets.length} 条资产`)

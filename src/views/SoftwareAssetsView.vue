@@ -10,7 +10,12 @@ import type {
   SoftwareCategory,
   SoftwareStatus,
 } from '../services/assetTypes'
-import { daysUntil } from '../services/assetDashboard'
+import { softwareAssetStatus } from '../services/expiryStatus'
+import {
+  SOFTWARE_LEDGER_FIELDS,
+  softwareFieldLabels,
+  softwareLedgerRow,
+} from '../services/ledgerFields'
 import { matchKeyword } from '../services/keywordMatch'
 import { downloadCsv } from '../services/exportCsv'
 import {
@@ -158,23 +163,17 @@ function statusColor(status: SoftwareStatus) {
 }
 
 function expiryHint(record: SoftwareAsset) {
-  const days = daysUntil(record.expiryDate)
   if (!record.expiryDate) return '永久有效'
-  if (days === null) return record.expiryDate
-  if (days < 0) return `已过期 ${Math.abs(days)} 天`
-  if (days <= 60) return `${days} 天后到期`
+  const state = softwareAssetStatus(record)
+  if (state.days === null) return record.expiryDate
+  if (state.expired) return `已过期 ${Math.abs(state.days)} 天`
+  if (state.status === '即将到期') return `${state.days} 天后到期`
   return record.expiryDate
 }
 
-/** 依据到期日自动推导资产状态，减少录入错误 */
+/** 依据到期日自动推导资产状态，算法与虚拟资源共用 server/expiry-status.mjs */
 function deriveStatus(expiryDate: string, current: SoftwareStatus): SoftwareStatus {
-  if (current === '过期停用') return current
-  if (!expiryDate) return '正常'
-  const days = daysUntil(expiryDate)
-  if (days === null) return current
-  if (days < 0) return '过期停用'
-  if (days <= 60) return '即将到期'
-  return '正常'
+  return softwareAssetStatus({ expiryDate, status: current }).status
 }
 
 async function loadRows() {
@@ -191,42 +190,8 @@ async function loadRows() {
 function exportSoftwareCsv() {
   downloadCsv(
     '软件资产台账',
-    [
-      '软件资产编号',
-      '软件名称',
-      '分类',
-      '版本',
-      '授权类型',
-      '授权总数',
-      '已用授权',
-      '到期日',
-      '单价(元)',
-      '供应商',
-      '状态',
-      '使用人',
-      '使用部门',
-      '备注',
-      '供应商链接',
-      '采购日期',
-    ],
-    filteredRows.value.map((row) => [
-      row.id,
-      row.name,
-      row.category,
-      row.version,
-      row.licenseType,
-      row.licenseTotal,
-      row.licenseUsed,
-      row.expiryDate,
-      row.price,
-      row.supplier,
-      row.status,
-      row.assignedUsers,
-      row.assignedDepartments,
-      row.notes ?? '',
-      row.supplierUrl ?? '',
-      row.purchaseDate ?? '',
-    ]),
+    SOFTWARE_LEDGER_FIELDS.map((field) => field.label),
+    filteredRows.value.map((row) => softwareLedgerRow(row)),
   )
   void message.success(`已导出 ${filteredRows.value.length} 条软件资产记录`)
 }
@@ -243,7 +208,7 @@ function importSoftware(file: File): false {
           if (label) return spreadsheetCell(row, ...labels)
           return ''
         }
-        const idFromFile = value('软件资产编号', '软件编号')
+        const idFromFile = value(...softwareFieldLabels('id'))
         const existing = idFromFile
           ? rows.value.find((item) => item.id === idFromFile)
           : undefined
@@ -261,9 +226,9 @@ function importSoftware(file: File): false {
 
         const name = value('软件名称')
         if (!name) throw new Error(`第 ${rowNumber} 行缺少软件名称`)
-        const categoryText = value('分类', '软件分类') || existing?.category || '办公软件'
-        const licenseTypeText = value('授权类型') || existing?.licenseType || '年度订阅'
-        const statusText = value('状态', '资产状态') || existing?.status || '正常'
+        const categoryText = value(...softwareFieldLabels('category')) || existing?.category || '办公软件'
+        const licenseTypeText = value(...softwareFieldLabels('licenseType')) || existing?.licenseType || '年度订阅'
+        const statusText = value(...softwareFieldLabels('status')) || existing?.status || '正常'
         if (!categories.includes(categoryText as SoftwareCategory))
           throw new Error(`第 ${rowNumber} 行软件分类无效：${categoryText}`)
         if (!licenseTypes.includes(licenseTypeText as LicenseType))
@@ -275,15 +240,21 @@ function importSoftware(file: File): false {
           labels.some((label) => hasSpreadsheetCell(row, label))
             ? value(...labels)
             : (previous ?? '')
+        const licenseTotalLabel = softwareFieldLabels('licenseTotal').find((label) =>
+          hasSpreadsheetCell(row, label),
+        )
         const licenseTotal = spreadsheetNumber(
           row,
-          '授权总数',
+          licenseTotalLabel ?? '授权总数',
           existing?.licenseTotal ?? 1,
           rowNumber,
         )
+        const licenseUsedLabel = softwareFieldLabels('licenseUsed').find((label) =>
+          hasSpreadsheetCell(row, label),
+        )
         const licenseUsed = spreadsheetNumber(
           row,
-          '已用授权',
+          licenseUsedLabel ?? '已使用授权',
           existing?.licenseUsed ?? 0,
           rowNumber,
         )
@@ -295,37 +266,37 @@ function importSoftware(file: File): false {
           licenseUsed > licenseTotal
         )
           throw new Error(`第 ${rowNumber} 行授权数量无效`)
+        const priceLabel = softwareFieldLabels('price').find((label) =>
+          hasSpreadsheetCell(row, label),
+        )
         const price = spreadsheetNumber(
           row,
-          hasSpreadsheetCell(row, '单价(元)') ? '单价(元)' : '采购金额',
+          priceLabel ?? '采购金额',
           existing?.price ?? 0,
           rowNumber,
         )
         if (price < 0) throw new Error(`第 ${rowNumber} 行采购金额不能为负数`)
 
-        const expiryDate = fallback(['到期日', '授权到期日'], existing?.expiryDate)
+        const expiryDate = fallback(softwareFieldLabels('expiryDate'), existing?.expiryDate)
         const status = deriveStatus(expiryDate, statusText as SoftwareStatus)
         return {
           ...existing,
           id,
           name,
           category: categoryText as SoftwareCategory,
-          version: fallback(['版本', '版本号'], existing?.version),
+          version: fallback(softwareFieldLabels('version'), existing?.version),
           licenseType: licenseTypeText as LicenseType,
           licenseTotal,
           licenseUsed,
           expiryDate,
-          supplier: fallback(['供应商'], existing?.supplier),
-          supplierUrl: fallback(['供应商链接'], existing?.supplierUrl),
+          supplier: fallback(softwareFieldLabels('supplier'), existing?.supplier),
+          supplierUrl: fallback(softwareFieldLabels('supplierUrl'), existing?.supplierUrl),
           price,
-          assignedUsers: fallback(['使用人', '分配使用人'], existing?.assignedUsers),
-          assignedDepartments: fallback(
-            ['使用部门', '分配使用部门'],
-            existing?.assignedDepartments,
-          ),
+          assignedUsers: fallback(softwareFieldLabels('assignedUsers'), existing?.assignedUsers),
+          assignedDepartments: fallback(softwareFieldLabels('assignedDepartments'), existing?.assignedDepartments),
           status,
-          notes: fallback(['备注'], existing?.notes),
-          purchaseDate: fallback(['采购日期'], existing?.purchaseDate),
+          notes: fallback(softwareFieldLabels('notes'), existing?.notes),
+          purchaseDate: fallback(softwareFieldLabels('purchaseDate'), existing?.purchaseDate),
         } satisfies SoftwareAsset
       })
       const importedRows = parsed.records

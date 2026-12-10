@@ -474,7 +474,7 @@
 {"reminder":{"enabled":true,"days":30}}
 ```
 
-`reminder.enabled` 为布尔值，`reminder.days` 为 0–365 的整数。可选字段：`provider`、`notes`（字符串）和 `price`（有限数值）。
+`reminder.enabled` 为布尔值，`reminder.days` 为 0–365 的整数。可选字段：`provider`、`notes`（字符串）和 `price`（有限数值）。此外还可携带以下管理扩展字段（均为可选，适用于所有虚拟资产分类）：`paymentMethod`（付费方式，自由文本，≤100 字符）、`autoRenew`（自动续费，`是` / `否` / 空）、`importance`（重要程度，`高` / `中` / `低` / 空）、`checkFrequency`（检点频率，`月度` / `季度` / `年度` / 空）、`entity`（所属主体，自由文本，≤500 字符）、`purpose`（用途，自由文本，≤200 字符）、`assignedUsers`（使用人，自由文本，多人以「、」分隔，≤500 字符）。这些字段为空或省略时表示未填写。
 
 ### 领用申请对象
 
