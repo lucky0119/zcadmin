@@ -6,6 +6,10 @@ export interface LoanRequest {
   id: string
   assetId: string
   assetName: string
+  /** 申请时的资产快照，供审批表格展示；历史记录可能缺失 */
+  serialNumber?: string
+  brandModel?: string
+  cpu?: string
   borrower: string
   dueDate: string
   requestedBy: string

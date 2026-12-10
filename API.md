@@ -97,7 +97,7 @@
 
 任意已登录角色。`admin` / `manager` 获取全部申请；`user` 仅获取由本人提交的申请。
 
-申请对象字段：`id`、`assetId`、`assetName`、`borrower`、`dueDate`、`requestedBy`、`requestedAt`、`status`（`待审批` / `已批准` / `已拒绝`）、`reviewedAt`、`reviewedBy`。
+申请对象字段：`id`、`assetId`、`assetName`、`serialNumber`（序列号快照）、`brandModel`（设备型号快照）、`cpu`（CPU 型号快照，供审批页评级展示）、`borrower`、`dueDate`、`requestedBy`、`requestedAt`、`status`（`待审批` / `已批准` / `已拒绝`）、`reviewedAt`、`reviewedBy`。其中三项快照字段由服务端在提交申请时写入，历史申请可能缺失。
 
 ### `POST /api/loan-requests`
 
@@ -479,6 +479,8 @@
 ### 领用申请对象
 
 `id`、`assetId`、`assetName`、`borrower`、`dueDate`、`requestedBy`、`requestedAt`、`status`、`reviewedAt` 均为字符串，`status` 为 `待审批` / `已批准` / `已拒绝`。
+
+`serialNumber`（序列号）、`brandModel`（设备型号）、`cpu`（CPU 型号）为申请时的资产快照字符串，供领用审批表格展示；历史申请可能没有这三个字段。
 
 可选字段：
 

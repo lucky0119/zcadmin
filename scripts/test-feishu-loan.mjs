@@ -140,7 +140,7 @@ async function main() {
   const baseState = {
     version: 1,
     assets: [
-      { id: 'A-001', name: 'ThinkPad X1', brandModel: '联想ThinkPad X1 Carbon', category: '笔记本电脑', purchaseDate: '2024-01-01', location: '3F', owner: '', borrower: '', returned: true, status: '在库', cpu: 'i7-1260P' },
+      { id: 'A-001', name: 'ThinkPad X1', brandModel: '联想ThinkPad X1 Carbon', serialNumber: 'SN-X1-001', category: '笔记本电脑', purchaseDate: '2024-01-01', location: '3F', owner: '', borrower: '', returned: true, status: '在库', cpu: 'i7-1260P' },
       { id: 'A-002', name: 'Dell R750', brandModel: '戴尔PowerEdge R750', category: '服务器', purchaseDate: '2023-06-01', location: '机房', owner: '', borrower: '', returned: true, status: '在库', cpu: 'Xeon Gold 6338' },
       { id: 'A-003', name: '在借设备', brandModel: '红米Book14', category: '笔记本电脑', purchaseDate: '2022-01-01', location: '2F', owner: '', borrower: '李四', loanDate: today, dueDate: today, returned: false, status: '借出' },
     ],
@@ -274,13 +274,13 @@ async function main() {
   const submitButtons = buttons(card).filter((item) => item.action === 'submit')
   assert.deepEqual(
     submitButtons.map((item) => item.days).sort((a, b) => a - b),
-    [7, 14, 30],
+    [1, 7, 30],
   )
-  ok('确认卡片提供 7/14/30 天归还选项')
+  ok('确认卡片提供 1/7/30 天归还选项')
 
   // 5. 提交申请
   card = cardOf(
-    await handleFeishuEvent(eventCard(OPEN_ID, { action: 'submit', assetId: 'A-001', days: 14 })),
+    await handleFeishuEvent(eventCard(OPEN_ID, { action: 'submit', assetId: 'A-001', days: 30 })),
   )
   assert.match(cardText(card), /申请已提交/)
   let snapshot = await readStoredState()
@@ -290,9 +290,13 @@ async function main() {
   assert.equal(request.source, 'feishu')
   assert.equal(request.feishuOpenId, OPEN_ID)
   assert.equal(request.borrower, '张三')
-  const expectDue = new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10)
+  // 审批表格展示用快照字段
+  assert.equal(request.serialNumber, 'SN-X1-001', '申请应保存序列号快照')
+  assert.equal(request.brandModel, '联想ThinkPad X1 Carbon', '申请应保存设备型号快照')
+  assert.equal(request.cpu, 'i7-1260P', '申请应保存 CPU 型号快照')
+  const expectDue = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10)
   assert.equal(request.dueDate, expectDue)
-  ok('飞书提交生成待审批申请，归还日期 = 今天 + 14 天')
+  ok('飞书提交生成待审批申请，归还日期 = 今天 + 30 天')
 
   // 5b. 同一台设备重复申请应被拦
   await handleFeishuEvent(eventCard(OPEN_ID, { action: 'submit', assetId: 'A-001', days: 7 }))

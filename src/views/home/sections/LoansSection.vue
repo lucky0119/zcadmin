@@ -205,11 +205,25 @@ const visibleLoanColumns = computed<TableColumnsType<Asset>>(() =>
           :data-source="ws.loanRequests"
           :loading="ws.loading"
           :pagination="{ defaultPageSize: 10, showTotal: (total: number) => `共 ${total} 条申请` }"
-          :scroll="{ x: 1000 }"
+          :scroll="{ x: 1620 }"
           row-key="id"
         >
           <template #bodyCell="{ column, record }">
-            <template v-if="column.key === 'requestedAt'">{{
+            <template v-if="column.key === 'serialNumber'">
+              <span :class="record.serialNumber ? 'cell-code' : 'cell-muted'">{{
+                record.serialNumber || '—'
+              }}</span>
+            </template>
+            <template v-else-if="column.key === 'brandModel'">
+              <span :class="record.brandModel ? '' : 'cell-muted'">{{
+                record.brandModel || '—'
+              }}</span>
+            </template>
+            <template v-else-if="column.key === 'cpuScore'">
+              <CpuScoreCell v-if="record.cpu" :cpu="record.cpu" />
+              <span v-else class="cell-muted">—</span>
+            </template>
+            <template v-else-if="column.key === 'requestedAt'">{{
               formatDateTime(record.requestedAt)
             }}</template>
             <template v-else-if="column.key === 'source'">

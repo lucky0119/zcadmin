@@ -1,0 +1,1516 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ASIN 周度运营监控看板 · SIF</title>
+<script src="https://cdn.jsdelivr.net/npm/html-to-image@1.11.11/dist/html-to-image.min.js"></script>
+<style>
+:root{
+  --accent:#d97706; --accent-soft:#fff5e6; --navy:#1e3a5f; --ink:#16233a;
+  --bg:#f5f7fa; --panel:#fff; --soft:#f1f4f8; --line:#e2e8f0;
+  --muted:#5b6b80; --up:#0f9d6e; --down:#d64545; --radius:12px;
+  --shadow:0 1px 2px rgba(16,32,56,.04),0 6px 20px rgba(16,32,56,.06);
+  --mono:ui-monospace,SFMono-Regular,Consolas,"Liberation Mono",monospace;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;-webkit-font-smoothing:antialiased}
+button,input,select{font:inherit}
+button{cursor:pointer}
+.mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
+
+/* ---------- top bar ---------- */
+.topbar{background:linear-gradient(112deg,#16233a,#1e3a5f 60%,#244a72);color:#fff;padding:18px 24px}
+.topbar-in{max-width:1560px;margin:0 auto;display:flex;flex-wrap:wrap;gap:14px 24px;align-items:center;justify-content:space-between}
+.brand{display:flex;align-items:center;gap:12px}
+.brand-mark{width:36px;height:36px;border-radius:9px;background:linear-gradient(135deg,#e08a12,#d97706);display:grid;place-items:center;font-weight:800;font-size:17px;color:#fff}
+.brand h1{font-size:17px;margin:0;letter-spacing:-.01em}
+.brand small{display:block;font-size:11px;color:rgba(255,255,255,.62);letter-spacing:.08em;text-transform:uppercase}
+.top-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.conn{display:inline-flex;align-items:center;gap:7px;font-size:12px;color:rgba(255,255,255,.8);background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.14);border-radius:999px;padding:6px 12px}
+.conn i{width:7px;height:7px;border-radius:50%;background:#94a3b8}
+.conn.ok i{background:#34d399}.conn.bad i{background:#fb7185}
+.tbtn{background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.18);color:#fff;border-radius:8px;padding:7px 12px;font-size:12px;transition:.15s}
+.tbtn:hover{background:rgba(255,255,255,.16)}
+/* SIF 扫码登录弹窗 */
+.login-mask{position:fixed;inset:0;z-index:10000;background:rgba(9,17,31,.72);display:none;align-items:center;justify-content:center;padding:20px}
+.login-mask.on{display:flex}
+.login-card{background:#fff;border-radius:16px;max-width:440px;width:100%;padding:26px 28px 22px;box-shadow:0 24px 70px rgba(0,0,0,.35);text-align:center;color:var(--navy)}
+.login-card h3{margin:0 0 6px;font-size:19px}
+.login-card .sub{font-size:12px;color:#64748b;line-height:1.7;margin-bottom:16px}
+.login-qr-box{width:100%;max-width:380px;min-height:200px;margin:0 auto 14px;border:1px solid var(--line);border-radius:10px;background:#fff;overflow:hidden;display:flex;align-items:center;justify-content:center}
+.login-qr-box img{display:block;max-width:100%;width:auto;height:auto;margin:0 auto;image-rendering:auto}
+.login-qr-box .ph{font-size:12px;color:#94a3b8;padding:60px 10px}
+.login-card .status{font-size:13px;font-weight:600;min-height:20px;margin-bottom:14px}
+.login-card .status.wait{color:#0ea5e9}.login-card .status.ok{color:#16a34a}.login-card .status.err{color:#dc2626}
+.login-card .foot{display:flex;gap:10px;justify-content:center}
+.login-card button{border:0;border-radius:8px;padding:9px 18px;font-size:13px;font-weight:600;cursor:pointer;transition:.15s}
+.login-card .btn-login-primary{background:#059669;color:#fff}.login-card .btn-login-primary:hover{background:#047857}
+.login-card .btn-login-ghost{background:#eef2f7;color:#475569}.login-card .btn-login-ghost:hover{background:#e2e8f0}
+.login-card .hintline{font-size:11px;color:#94a3b8;margin-top:12px;line-height:1.6}
+
+/* ---------- layout ---------- */
+.wrap{max-width:1560px;margin:0 auto;padding:0 24px 64px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow)}
+.sec{margin-top:22px}
+.sec-head{display:flex;align-items:baseline;gap:12px;margin:0 0 12px}
+.sec-head h2{font-size:16px;margin:0;font-weight:700}
+.sec-head .hint{color:var(--muted);font-size:12px}
+
+/* ---------- banner ---------- */
+.banner{display:flex;align-items:flex-start;gap:12px;margin:18px 0 0;padding:13px 18px;border-radius:10px;border:1px solid var(--line);border-left:4px solid #94a3b8;background:#fff;font-size:13px}
+.banner.live{border-left-color:var(--accent);background:#fffcf7}
+.banner.error{border-left-color:var(--down);background:#fff7f7}
+.banner.loading{border-left-color:var(--navy);background:#f7faff}
+.banner .badge{flex:none;font-size:11px;font-weight:700;padding:3px 9px;border-radius:999px;background:var(--soft);color:var(--muted);white-space:nowrap}
+.banner.live .badge{background:var(--accent-soft);color:#b45309}
+.banner.error .badge{background:#fee2e2;color:#b91c1c}
+.banner.loading .badge{background:#e0e7ff;color:#3730a3}
+.banner b{color:var(--ink)}
+.banner .msg{color:var(--muted)}
+
+/* ---------- query ---------- */
+.query{padding:18px}
+.q-row{display:flex;flex-wrap:wrap;gap:14px 18px;align-items:flex-end}
+.field{display:flex;flex-direction:column;gap:6px;min-width:0}
+.field label{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);font-weight:700}
+.field input[type=date],.field select{border:1px solid var(--line);border-radius:8px;padding:9px 10px;background:#fff;color:var(--ink);min-height:38px}
+.field input[type=date]{font-family:var(--mono);font-size:13px}
+.asin-box{flex:1 1 380px;min-width:280px}
+.tag-input{display:flex;flex-wrap:wrap;gap:6px;align-items:center;border:1px solid var(--line);border-radius:8px;padding:6px 8px;min-height:40px;background:#fff}
+.tag-input:focus-within{border-color:var(--accent);box-shadow:0 0 0 3px rgba(217,119,6,.1)}
+.tag{display:inline-flex;align-items:center;gap:6px;background:var(--soft);border:1px solid var(--line);border-radius:6px;padding:3px 7px;font:12px var(--mono);color:var(--navy)}
+.tag button{border:0;background:none;color:var(--muted);padding:0;font-size:14px;line-height:1}
+.tag button:hover{color:var(--down)}
+.tag-input input{flex:1;min-width:130px;border:0;outline:0;padding:4px;font:13px var(--mono);background:transparent}
+.btn{border:0;border-radius:8px;padding:10px 16px;font-size:13px;font-weight:600;transition:.15s;white-space:nowrap}
+.btn-primary{background:linear-gradient(135deg,#e08a12,#d97706);color:#fff;box-shadow:0 4px 12px rgba(217,119,6,.22)}
+.btn-primary:hover{filter:brightness(1.06)}
+.btn-primary:disabled{opacity:.55;cursor:not-allowed;box-shadow:none}
+.btn-ghost{background:var(--soft);color:var(--muted);border:1px solid var(--line)}
+.btn-ghost:hover{color:var(--ink);border-color:#cbd5e1}
+.btn-danger{background:#fff;color:var(--down);border:1px solid #fecaca}
+.q-meta{margin-top:12px;display:flex;flex-wrap:wrap;gap:8px 18px;font-size:12px;color:var(--muted);align-items:center}
+.q-meta code{font-family:var(--mono);background:var(--soft);padding:2px 6px;border-radius:4px;color:var(--navy)}
+
+/* ---------- metrics ---------- */
+.metric-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+.metric{padding:18px 20px;position:relative;overflow:hidden}
+.metric::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:linear-gradient(180deg,var(--accent),rgba(217,119,6,.12))}
+.metric .m-label{font-size:12px;color:var(--muted);display:flex;justify-content:space-between;gap:8px}
+.metric .m-val{font:500 28px/1.2 var(--mono);margin:10px 0 4px;color:var(--navy)}
+.metric .m-sub{font-size:12px;color:var(--muted)}
+.delta{font:600 12px var(--mono);padding:2px 7px;border-radius:999px}
+.delta.up{color:var(--up);background:#e8f7f1}.delta.down{color:var(--down);background:#fdecec}.delta.flat{color:var(--muted);background:var(--soft)}
+
+/* ---------- charts ---------- */
+.ctrl-row{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;margin-bottom:12px}
+.ctrl{display:inline-flex;align-items:center;gap:7px;font-size:12px;color:var(--muted)}
+.ctrl select{border:1px solid var(--line);border-radius:7px;padding:6px 9px;background:#fff;color:var(--ink);font-size:12px}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:7px;overflow:hidden}
+.seg button{border:0;background:#fff;color:var(--muted);padding:6px 10px;font-size:12px}
+.seg button.on{background:var(--navy);color:#fff}
+.matrix-scroll{overflow-x:auto;padding:6px 4px 10px}
+.matrix{display:grid;gap:8px;min-width:max-content}
+.matrix .row-label{padding:8px 10px;font-size:12px;font-weight:700;color:var(--navy);background:var(--soft);border-radius:7px;display:flex;flex-direction:column;justify-content:center}
+.matrix .row-label small{font-weight:400;color:var(--muted);font-size:10px}
+.chart-cell{border:1px solid var(--line);border-radius:8px;background:#fff;padding:6px 6px 2px;position:relative;min-width:190px}
+.chart-cell.focus{border-color:var(--accent);box-shadow:0 0 0 2px rgba(217,119,6,.13)}
+.chart-cell .c-head{display:flex;justify-content:space-between;gap:6px;font:11px var(--mono);color:var(--muted);padding:0 4px}
+.chart-cell .c-head b{color:var(--navy);font-weight:600;cursor:pointer}
+.chart-cell svg{display:block;width:100%;height:76px;overflow:visible}
+.chart-cell .axis{stroke:var(--line);stroke-width:1}
+.chart-cell .base{stroke:#cbd5e1;stroke-dasharray:4 4;stroke-width:1}
+.chart-cell .line{fill:none;stroke:var(--accent);stroke-width:1.8;stroke-linejoin:round;stroke-linecap:round}
+.chart-cell .dot{fill:#fff;stroke:var(--accent);stroke-width:1.5}
+.chart-cell .hit{fill:transparent;cursor:crosshair}
+.chart-cell .hover-line{stroke:var(--navy);stroke-width:1;stroke-dasharray:3 3}
+.tip{position:fixed;z-index:99;pointer-events:none;background:rgba(22,35,58,.97);color:#fff;border-radius:9px;padding:10px 12px;font:11px/1.5 var(--mono);box-shadow:0 10px 28px rgba(0,0,0,.28);min-width:230px;max-width:310px;display:none}
+.tip .t-h{color:#f0b866;font-weight:700;margin-bottom:6px;padding-bottom:6px;border-bottom:1px solid rgba(255,255,255,.14)}
+.tip .t-r{display:flex;justify-content:space-between;gap:14px}
+.tip .t-r.hi{color:#f0b866}
+.tip .t-prod{display:flex;align-items:center;gap:8px;margin-top:6px}
+.tip .t-prod img,.tip .t-ph{width:30px;height:30px;flex:none;border-radius:5px;object-fit:cover;border:1px solid rgba(255,255,255,.22)}
+.tip .t-ph{display:grid;place-items:center;background:rgba(255,255,255,.08);color:#94a3b8;font-size:14px}
+.tip .t-pinfo{min-width:0;flex:1;line-height:1.35}
+.tip .t-brand{font-size:10px;color:#f0b866;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tip .t-asin{font:10px var(--mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tip .t-title{font-size:10px;color:#94a3b8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tip .t-val{font:600 12px var(--mono);color:#fff;white-space:nowrap}
+
+/* ---------- table ---------- */
+.table-scroll{overflow:auto;max-height:640px;border-radius:0 0 var(--radius) var(--radius)}
+table{border-collapse:separate;border-spacing:0;width:max-content;min-width:100%;font-size:12px}
+th,td{padding:9px 11px;text-align:right;white-space:nowrap;border-bottom:1px solid var(--line)}
+thead th{position:sticky;top:0;z-index:4;background:var(--soft);color:var(--navy);font-weight:700;font-size:11px;box-shadow:0 1px 0 var(--line)}
+thead tr.group th{top:0;z-index:5;text-align:center;background:#e8eef5;color:var(--navy);border-left:1px solid #d5dfeb}
+thead tr.sub th{top:33px;z-index:4;border-left:1px solid #eef2f6}
+tbody td{border-left:1px solid #f0f3f7}
+tbody tr:hover td{background:#fffdf8}
+tbody tr.hi td{background:#fff6e8}
+.sticky-col{position:sticky;left:0;z-index:3;background:#fff;text-align:left;font-family:var(--mono);color:var(--navy);box-shadow:1px 0 0 var(--line)}
+thead .sticky-col{z-index:7;background:var(--soft)}
+tbody tr:hover .sticky-col{background:#fffdf8}
+tbody tr.hi .sticky-col{background:#fff6e8}
+.sticky-asin{position:sticky;z-index:3;background:#fff}
+thead .sticky-asin{background:#e8eef5}
+th.clickable{cursor:pointer}
+th.clickable:hover{color:var(--accent)}
+td.up{color:var(--up);font-weight:600}td.down{color:var(--down);font-weight:600}
+td.na{color:#b6c0cd}
+
+/* ---------- history / footer ---------- */
+.hist{display:flex;flex-wrap:wrap;gap:8px;padding:14px 16px}
+.hist-item{border:1px solid var(--line);background:var(--soft);border-radius:8px;padding:7px 10px;font-size:11px;cursor:pointer;color:var(--muted);display:inline-flex;align-items:center;gap:8px}
+.hist-item:hover{border-color:var(--accent);color:var(--navy)}
+.hist-item.active{background:var(--accent-soft);border-color:#f5c98a;color:#9a5b06;font-weight:600}
+.hist-item.active .hist-main b{color:#9a5b06}
+.hist-item b{font-family:var(--mono);color:var(--navy)}
+.hist-main{line-height:1.5}
+.hist-actions{display:inline-flex;gap:4px;margin-left:2px}
+.hist-actions button{border:1px solid transparent;background:transparent;color:#94a3b8;border-radius:5px;width:20px;height:20px;line-height:18px;padding:0;font-size:12px;cursor:pointer}
+.hist-actions button:hover{border-color:var(--line);background:#fff;color:var(--navy)}
+.hist-actions button.hist-del:hover{background:#fff5f5;border-color:#fecaca;color:var(--down)}
+.empty{padding:34px 20px;text-align:center;color:var(--muted);font-size:13px}
+.empty .big{font-size:26px;color:#cbd5e1;margin-bottom:6px}
+/* ---------- 产品切换 / 大图 / 单产品表 ---------- */
+.prod-tabs{display:inline-flex;flex-wrap:wrap;gap:6px}
+.prod-chip{border:1px solid var(--line);background:#fff;color:var(--muted);border-radius:999px;padding:6px 13px;font:12px var(--mono);cursor:pointer;transition:.15s}
+.prod-chip:hover{border-color:var(--accent);color:var(--navy)}
+.prod-chip.on{background:var(--navy);border-color:var(--navy);color:#fff;font-weight:600}
+.prod-chip .nm{font-family:inherit;opacity:.75;font-size:11px;margin-left:6px}
+.prod-chip img{width:24px;height:24px;object-fit:cover;border-radius:6px;vertical-align:-7px;margin-right:6px;border:1px solid rgba(128,128,128,.2)}
+.trend-legend{display:flex;flex-wrap:wrap;gap:8px 14px;padding:2px 0 10px}
+.lg-item{display:inline-flex;align-items:center;gap:6px;font:11px var(--mono);color:var(--muted);cursor:pointer;user-select:none;padding:3px 7px;border-radius:6px;border:1px solid transparent}
+.lg-item:hover{background:var(--soft)}
+.lg-item.off{opacity:.38;text-decoration:line-through}
+.lg-item .sw{width:14px;height:3px;border-radius:2px;flex:none}
+.lg-item img{width:26px;height:26px;object-fit:cover;border-radius:6px;border:1px solid var(--line)}
+.trend-card .line{stroke-width:2}
+.prod-head{display:flex;flex-wrap:wrap;gap:10px;margin:0 0 4px}
+.prod-mini{display:inline-flex;align-items:center;gap:7px;border:1px solid var(--line);border-radius:8px;padding:5px 9px;background:#fff;font:11px var(--mono);color:var(--navy)}
+.prod-mini img{width:26px;height:26px;object-fit:cover;border-radius:5px;border:1px solid var(--line)}
+.product-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:14px;padding:14px 16px 18px}
+.product-card{border:1px solid var(--line);border-radius:10px;background:#fff;padding:13px;box-shadow:var(--shadow)}
+.product-card .pcard-top{display:flex;gap:12px;align-items:flex-start}
+.product-card .pimg{width:82px;height:82px;flex:none;object-fit:cover;border-radius:8px;border:1px solid var(--line);background:var(--soft)}
+.product-card .pimg-ph{width:82px;height:82px;flex:none;border-radius:8px;border:1px dashed #cbd5e1;background:var(--soft);display:grid;place-items:center;color:#94a3b8;font-size:24px}
+.product-card .pinfo{min-width:0;flex:1}
+.product-card .pbrand{font-size:11px;color:var(--accent);font-weight:700;letter-spacing:.04em;text-transform:uppercase}
+.product-card .pasin{font:600 13px var(--mono);color:var(--navy);margin:2px 0 5px}
+.product-card .ptitle{font-size:11.5px;color:var(--muted);line-height:1.45;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.product-card .pweek{font:10.5px var(--mono);color:#94a3b8;margin-top:5px}
+.product-card .pdot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px;vertical-align:0}
+.pmetrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px 10px;margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}
+.pmetric{min-width:0}
+.pmetric .pk{font-size:10.5px;color:var(--muted);white-space:nowrap}
+.pmetric .pv{font:600 15px/1.3 var(--mono);color:var(--navy);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pmetric .pv.mult{padding:1px 7px;border-radius:6px;display:inline-block}
+/* 导出表格风格：ASIN 分组横向表（紧凑列宽，一屏可容纳 3 个产品） */
+.xl-table{border-collapse:separate;border-spacing:0;width:max-content;min-width:100%;font-size:11px;table-layout:fixed}
+.xl-table th,.xl-table td{padding:5px 7px;text-align:center;white-space:nowrap;border:1px solid #dce4ef;overflow:hidden;text-overflow:ellipsis}
+.xl-table thead th{position:sticky;z-index:4}
+.xl-table thead tr.gh th{top:0;height:50px;font-size:10px;font-weight:700;text-align:left;white-space:normal;line-height:1.3}
+.xl-table thead tr.sh th{top:50px;z-index:5;background:inherit;font-size:10px}
+.xl-table .xl-week{position:sticky;left:0;z-index:6;text-align:left;font-family:var(--mono);font-weight:700;background:#F7F9FC;min-width:92px;width:92px}
+.xl-table thead .xl-week{z-index:9;background:#EFF3F9}
+.xl-table tbody tr.hi td{filter:brightness(.97)}
+.xl-table .chg-up{background:#E8F2EC;color:#15803D;font-weight:700}
+.xl-table .chg-down{background:#FAEBEB;color:#C81E1E;font-weight:700}
+.xl-table .chg-flat{color:#1F2937}
+.xl-table .pimg-xs{width:22px;height:22px;object-fit:cover;border-radius:4px;vertical-align:-6px;margin-right:5px;border:1px solid var(--line)}
+/* 各列固定宽度：BSR / 售价 / 全部流量 / 自然流量 / 广告流量 / 变化 / 流量倍数 */
+.xl-table col.c-bsr{width:64px}
+.xl-table col.c-price{width:62px}
+.xl-table col.c-tf{width:76px}
+.xl-table col.c-nf{width:72px}
+.xl-table col.c-ad{width:72px}
+.xl-table col.c-chg{width:66px}
+.xl-table col.c-mult{width:66px}
+.trend-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;padding:6px 16px 18px}
+.trend-card{border:1px solid var(--line);border-radius:10px;background:#fff;padding:12px 14px}
+.trend-card h4{margin:0 0 2px;font-size:13px;color:var(--navy)}
+.trend-card .u{font-size:11px;color:var(--muted);margin-bottom:6px}
+.trend-card .big-val{font:500 22px var(--mono);color:var(--navy);margin:2px 0 6px}
+.trend-card svg{display:block;width:100%;height:150px;overflow:visible}
+.trend-card .axis{stroke:var(--line);stroke-width:1}
+.trend-card .base{stroke:#cbd5e1;stroke-dasharray:4 4;stroke-width:1}
+.trend-card .line{fill:none;stroke:var(--accent);stroke-width:2.2;stroke-linejoin:round;stroke-linecap:round}
+.trend-card .dot{fill:#fff;stroke:var(--accent);stroke-width:2}
+.trend-card .hit{fill:transparent;cursor:crosshair}
+.trend-card .hover-line{stroke:var(--navy);stroke-width:1;stroke-dasharray:3 3}
+.trend-card .xlabel{font:10px var(--mono);fill:var(--muted)}
+@media(max-width:900px){.trend-grid{grid-template-columns:1fr}}
+footer{text-align:center;color:var(--muted);font-size:11px;padding-top:34px;margin-top:44px;border-top:1px solid var(--line)}
+@media(max-width:1100px){.metric-grid{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:640px){.wrap{padding:0 12px 40px}.metric-grid{grid-template-columns:1fr}.topbar{padding:14px}.query{padding:12px}}
+</style>
+</head>
+<body>
+<div class="topbar">
+  <div class="topbar-in">
+    <div class="brand">
+      <div class="brand-mark">AS</div>
+      <div><h1>ASIN 周度运营监控看板</h1><small>SIF · Live Data Only · 本地持久化</small></div>
+    </div>
+    <div class="top-actions">
+      <span id="conn" class="conn"><i></i><span>连接检查中…</span></span>
+      <button class="tbtn" id="btnLogin" title="SIF 登录失效时点此扫码重新登录">登录 SIF</button>
+      <button class="tbtn" id="btnQuota">额度</button>
+      <button class="tbtn" id="btnBackup">备份 JSON</button>
+      <button class="tbtn" id="btnRestore">恢复 JSON</button>
+      <button class="tbtn" id="btnResetCache" title="清掉浏览器本地缓存并重新加载页面，解决旧数据始终不更新">清空缓存重载</button>
+      <button class="tbtn" id="btnExcel">导出 Excel</button>
+      <button class="tbtn" id="btnImage">导出图片</button>
+      <input type="file" id="fileRestore" accept="application/json,.json" hidden>
+    </div>
+  </div>
+</div>
+
+<div class="wrap">
+  <div id="banner" class="banner"><span class="badge">空白工作台</span><span class="msg">仅实时数据模式。输入 ASIN 并点击「查询并加入监控」后才会向 SIF 请求真实数据；不使用演示数据，失败也不会伪造数值。</span></div>
+
+  <!-- 查询 -->
+  <section class="sec panel">
+    <div class="query">
+      <div class="q-row">
+        <div class="field asin-box">
+          <label>ASIN 列表（回车或逗号添加，最多 8 个）</label>
+          <div class="tag-input" id="tagInput"><input id="asinInput" placeholder="例如 B0F4WWVP4W，回车添加" autocomplete="off" spellcheck="false"></div>
+        </div>
+        <div class="field"><label>站点</label><select id="country"><option>US</option><option>UK</option><option>DE</option><option>CA</option><option>JP</option><option>FR</option><option>ES</option><option>IT</option><option>MX</option><option>AU</option><option>AE</option><option>BR</option><option>SA</option></select></div>
+        <div class="field"><label>起始日期</label><input type="date" id="startDate"></div>
+        <div class="field"><label>结束日期</label><input type="date" id="endDate" title="未结束的周会自动跳过，只拉取周日～周六已过完的完整周"></div>
+        <button class="btn btn-primary" id="btnQuery">查询并加入监控</button>
+        <button class="btn btn-ghost" id="btnForce" title="对已监控的 ASIN 增量拉取新周，已缓存的周不重新请求">刷新</button>
+        <button class="btn btn-ghost" id="btnPriceFix" title="按 Prime/成交/Buybox/LD 取最低价的新逻辑，重算并覆盖已缓存周的售价列；流量、排名等缓存值不变，会消耗 SIF 额度">更新缓存售价</button>
+        <button class="btn btn-ghost" id="btnClear" title="仅清除输入框中的 ASIN，不影响看板已存数据">清除输入</button>
+      </div>
+      <div class="q-meta">
+        <span>数据源：<code id="apiSourceLabel">/sif/api</code>（本机代理 · 密钥不出服务端）</span>
+        <span>口径：<code>listingSearch=false</code> 单 ASIN · 日粒度聚合为周日～周六 · 仅拉取已结束的完整周</span>
+        <span id="qstatus">等待查询</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- 历史（位于监控产品核心指标之前） -->
+  <section class="sec panel">
+    <div class="sec-head" style="padding:16px 16px 0"><h2>历史查询</h2><span class="hint">点击秒开本地缓存，不消耗接口额度</span></div>
+    <div class="hist" id="hist"></div>
+  </section>
+
+  <!-- 监控产品核心指标（产品信息 + 每产品六项指标合并） -->
+  <section class="sec panel" id="productSection" style="display:none">
+    <div class="sec-head" style="padding:16px 16px 0"><h2>监控产品核心指标</h2><span class="hint" id="productHint">每个产品取最新完整周 · 图片与品牌来自 SIF 实时资料 · 流量倍数小绿→大红</span></div>
+    <div class="product-grid" id="productGrid"></div>
+  </section>
+
+  <!-- 趋势 -->
+  <section class="sec panel">
+    <div class="sec-head" style="padding:16px 16px 0"><h2>趋势概览</h2><span class="hint">每个产品独立成组展示 · 点击产品切换 · 悬停看该周数值</span></div>
+    <div style="padding:8px 16px 0" class="ctrl-row">
+      <span class="ctrl">产品 <span class="prod-tabs" id="prodTabs"></span></span>
+      <span class="ctrl">基准产品 <select id="baseline"></select></span>
+      <span class="ctrl">价格 / BSR 口径 <span class="seg" id="snapMode"><button data-v="weekly" class="on">每周期末</button><button data-v="periodEnd">区间期末统一</button></span></span>
+    </div>
+    <div class="trend-grid" id="matrix"></div>
+  </section>
+
+  <!-- 周表 -->
+  <section class="sec panel">
+    <div class="sec-head" style="padding:16px 16px 0"><h2>周度核心数据</h2><span class="hint">按导出表格版式：周度 × ASIN 列组（每组 7 列）· 点击周度行高亮 · 变化列涨绿跌红</span></div>
+    <div style="padding:8px 16px 12px" class="ctrl-row">
+      <span class="ctrl" id="tableNote"></span>
+    </div>
+    <div class="table-scroll" id="tableScroll"></div>
+  </section>
+  <div id="imageExportWrapper" style="position:fixed;left:-9999px;top:0;z-index:-1;visibility:hidden"></div>
+
+  <footer>ASIN Weekly Ops Dashboard · SIF API Integration · Live Data Only · 所有结果保存在本机 localStorage</footer>
+</div>
+<div class="tip" id="tip"></div>
+
+<!-- SIF 扫码登录弹窗 -->
+<div class="login-mask" id="loginMask">
+  <div class="login-card">
+    <h3>登录 SIF</h3>
+    <div class="sub">登录失效时，用微信扫码即可恢复取数。<br>登录态保存在服务器，重启也不用重新扫。</div>
+    <div class="login-qr-box" id="loginQrBox"><div class="ph">正在生成二维码…</div></div>
+    <div class="status wait" id="loginStatus">准备中…</div>
+    <div class="foot">
+      <button class="btn-login-ghost" id="btnLoginRefresh">刷新二维码</button>
+      <button class="btn-login-ghost" id="btnLoginClose">取消</button>
+    </div>
+    <div class="hintline">扫码后在手机上点「确认登录」。若二维码过期请点「刷新二维码」。</div>
+  </div>
+</div>
+
+<script>
+'use strict';
+const KEY = 'sif_asin_dashboard_v1';
+// 数据版本：当后端周聚合口径发生变化时递增，使前端把旧缓存周视为“缺失”并重新拉取。
+// 当前 v2：流量/自然/广告改用 SIF 周粒度接口，与网页 UI 完全一致（此前用日粒度求和）。
+const DATA_VERSION = 2;
+const $ = s => document.querySelector(s);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt = (v, d=2) => v == null || !isFinite(v) ? '—' : Number(v).toLocaleString('zh-CN',{minimumFractionDigits:d,maximumFractionDigits:d});
+const pct = v => v == null || !isFinite(v) ? '—' : (v>0?'+':'') + (v*100).toFixed(1) + '%';
+function deltaHTML(cur, prev, invert=false){
+  if(cur==null||prev==null||prev===0||!isFinite(cur)||!isFinite(prev)) return '<span class="delta flat">—</span>';
+  const r=(cur-prev)/Math.abs(prev); const good=invert? r<0 : r>0;
+  return `<span class="delta ${Math.abs(r)<1e-9?'flat':(good?'up':'down')}">${pct(r)}</span>`;
+}
+function todayStr(){const d=new Date();return d.toISOString().slice(0,10)}
+function localTodayStr(){const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`}
+// 周日～周六为一周；只有周六已过去才算完整周。今天 2026-11-26(周四) → 最后完整周结束日 2026-11-21。
+function lastCompleteWeekEnd(ref=localTodayStr()){
+  const ws=weekStartOf(ref),d=new Date(ws+'T00:00:00Z');d.setUTCDate(d.getUTCDate()-1);return d.toISOString().slice(0,10);
+}
+function completeEndOf(end,ref=localTodayStr()){const cap=lastCompleteWeekEnd(ref);return end>cap?cap:end}
+function daysAgo(n){const d=new Date();d.setUTCDate(d.getUTCDate()-n);return d.toISOString().slice(0,10)}
+function uid(){return Date.now().toString(36)+Math.random().toString(36).slice(2,6)}
+
+// ---------- state ----------
+function blankSheet(name,groupName){
+  return {id:uid(),name:name||'新监控组',groupName:groupName||'',asins:[],country:'US',startDate:daysAgo(63),endDate:lastCompleteWeekEnd(),data:null,baseline:null,createdAt:Date.now(),updatedAt:Date.now()};
+}
+// 把旧版本散落在各 sheet / history 里的产品资料合并到全局缓存，避免跨组重复拉取
+function migrateProductCache(st){
+  st.products=st.products||{};
+  const now=Date.now();
+  const take=p=>Object.entries(p||{}).forEach(([a,v])=>{
+    if(!v||typeof v!=='object')return;
+    const cur=st.products[a];
+    if(!cur||(!cur.img&&v.img))st.products[a]={...v,asin:a,triedAt:cur&&cur.triedAt||now,ok:true};
+  });
+  (st.sheets||[]).forEach(s=>take(s.products));
+  (st.history||[]).forEach(h=>take(h.products));
+}
+function load(){
+  try{
+    const s=JSON.parse(localStorage.getItem(KEY)||'null');
+    if(s&&s.version===1&&Array.isArray(s.sheets)&&s.sheets.length){
+      s.settings=s.settings||{};s.history=s.history||[];migrateProductCache(s);return s;
+    }
+  }catch(_){}
+  const sh=blankSheet();
+  return {version:1,sheets:[sh],activeSheetId:sh.id,history:[],products:{},settings:{snapMode:'weekly',colMode:'core',focusAsin:null,focusWeek:null,viewAsin:null}};
+}
+// 历史快照必须与实时数据隔离：以前两者共用同一对象，后续增量合并会把归档也污染。
+function cloneData(d){return d?JSON.parse(JSON.stringify(d)):d}
+// 历史归档中的旧版本缓存周需要重新拉取；把 _v 清除即可让 cachedWeeks/hydrateFromCache 认为它缺失。
+function invalidateOldHistoryWeeks(){
+  state.history.forEach(h=>{
+    if(!h.data||!h.data.asins)return;
+    Object.values(h.data.asins).forEach(a=>{
+      (a.weeks||[]).forEach(w=>{if((w._v||0)<DATA_VERSION)delete w._v;});
+    });
+  });
+}
+// 按归档时保存的 ASIN 列表清理快照，修掉已经被污染的历史数据（只留该组自己的 ASIN）
+function sanitizeHistoryData(h){
+  if(!h||!h.data)return;
+  const keep=new Set(h.asins||[]),d=cloneData(h.data);
+  if(keep.size){
+    d.asins=Object.fromEntries(Object.entries(d.asins||{}).filter(([a])=>keep.has(a)));
+    const keys=new Set();Object.values(d.asins).forEach(x=>(x.weeks||[]).forEach(w=>keys.add(w.weekStart)));
+    d.weeks=(d.weeks||[]).filter(w=>keys.has(w.weekStart));
+  }
+  h.data=d;
+  if(h.products)h.products=cloneData(h.products);
+}
+function repairHistorySnapshots(){
+  state.history.forEach(sanitizeHistoryData);
+  // 当前组若被误并入别的 ASIN，而归档中保存了正确组，则立即恢复该组视图
+  const s=sheet();if(!s)return;
+  const h=state.history.find(x=>x.sheetId===s.id)||state.history.find(x=>x.id===s.historyId);
+  const liveAsins=Object.keys(s.data&&s.data.asins||{});
+  const polluted=!!(h&&h.asins&&h.asins.length)&&((s.asins||[]).length>h.asins.length||liveAsins.length>h.asins.length);
+  if(h&&h.asins&&h.asins.length&&polluted&&h.asins.every(a=>[...(s.asins||[]),...liveAsins].includes(a))){
+    s.asins=[...h.asins];s.data=cloneData(h.data);s.baseline=h.asins[0]||null;
+    s.products=cloneData(h.products||s.products||{});
+    if(h.name){s.groupName=h.name;s.name=h.name}
+    save();
+  }
+}
+let state=load();
+pruneIncompleteWeeks(); // 启动时清掉历史残留的未结束周，避免日后被当成完整缓存复用
+repairHistorySnapshots(); // 隔离并修复历史快照，保证点开一个组只显示该组 ASIN
+invalidateOldHistoryWeeks(); // 聚合口径升级后，把历史归档里的旧缓存标记为待刷新
+syncCachedProfiles();   // 把全局产品资料回填到各 sheet，避免重复请求
+function save(){try{localStorage.setItem(KEY,JSON.stringify(state))}catch(e){console.warn('本地保存失败',e)}}
+function sheet(){return state.sheets.find(s=>s.id===state.activeSheetId)||state.sheets[0]}
+
+// ---------- 产品资料缓存（SIF 产品资料按 2 点/ASIN 计费，必须全局复用） ----------
+const PROFILE_RETRY_MS=24*3600*1000;
+function needsProfile(a){
+  const p=state.products&&state.products[a];
+  if(!p)return true;
+  if(p.ok===false)return !p.triedAt||Date.now()-p.triedAt>PROFILE_RETRY_MS;
+  return false; // 已成功查过；即使 SIF 没有图片也不再自动重试
+}
+function setProfile(a,profile,ok){
+  state.products=state.products||{};
+  const prev=state.products[a];
+  if(ok===false&&prev&&prev.ok)return; // 已有成功资料，不因一次失败降级
+  const rec=ok===false
+    ?{asin:a,...(prev||{}),triedAt:Date.now(),ok:false}
+    :{asin:a,...(prev||{}),...(profile||{}),triedAt:Date.now(),ok:true};
+  state.products[a]=rec;
+  state.sheets.forEach(s=>{
+    if(!(allAsins(s.data).includes(a)))return;
+    s.products=s.products||{};s.products[a]=rec;
+  });
+  state.history.forEach(h=>{
+    if(!(h.asins||[]).includes(a))return;
+    h.products=h.products||{};h.products[a]=rec;
+  });
+}
+function syncCachedProfiles(){
+  state.products=state.products||{};
+  state.sheets.forEach(s=>{
+    const list=allAsins(s.data);if(!list.length)return;
+    s.products=s.products||{};
+    list.forEach(a=>{const p=state.products[a];if(p&&!s.products[a])s.products[a]=p});
+  });
+}
+
+// ---------- data helpers ----------
+function weekList(d){
+  if(!d||!d.weeks)return [];
+  const keys=new Set();Object.values(d.asins||{}).forEach(a=>(a.weeks||[]).forEach(w=>keys.add(w.weekStart)));
+  const today=localTodayStr();
+  // 未结束的周（如当前 11/22–11/28）即便本地已有残留数据也不展示、不参与计算
+  return [...keys].sort()
+    .map(k=>d.weeks.find(w=>w.weekStart===k)||{weekStart:k,label:k.slice(5).replace('-','/')})
+    .filter(w=>weekEndOf(w.weekStart)<today);
+}
+// 清理尚未结束的周：这类数据一旦缓存，周结束后会被误当成完整数据永不刷新，因此直接丢弃。
+function pruneIncompleteWeeks(){
+  const today=localTodayStr();let changed=false;
+  const clean=d=>{
+    if(!d||!d.asins)return;
+    Object.values(d.asins).forEach(a=>{
+      const ws=a.weeks||[],kept=ws.filter(w=>weekEndOf(w.weekStart)<today);
+      if(kept.length!==ws.length){a.weeks=kept;changed=true}
+    });
+    if(Array.isArray(d.weeks)){
+      const kept=d.weeks.filter(w=>weekEndOf(w.weekStart)<today);
+      if(kept.length!==d.weeks.length){d.weeks=kept;changed=true}
+    }
+  };
+  state.sheets.forEach(s=>clean(s.data));
+  state.history.forEach(h=>clean(h.data));
+  if(changed)save();
+}
+function weekOf(data,asin,key){const a=data&&data.asins&&data.asins[asin];return a&&(a.weeks||[]).find(w=>w.weekStart===key)||null}
+function pick(w,mode,field,alt){
+  if(!w)return null;
+  return mode==='periodEnd' ? (w[alt]!=null?w[alt]:w[field]) : w[field];
+}
+function allAsins(d){return d?Object.keys(d.asins||{}):[]}
+function baselineOf(s,d){
+  const list=allAsins(d);
+  return s.baseline&&list.includes(s.baseline)?s.baseline:(list[0]||null);
+}
+function multiple(w,bw){if(!w||!bw||w.traffic==null||bw.traffic==null||bw.traffic===0)return null;return bw.traffic/w.traffic}
+// 流量倍数色阶：数值越大越红、越小越绿。每个产品独立按自己的周倍数 [min,max] 归一化，
+// 避免某个产品倍数特别大时把其他产品全部压成绿色。
+function multScaleFor(d,asin,base){
+  const vals=[];
+  weekList(d).forEach(w=>{
+    const cw=weekOf(d,asin,w.weekStart),bw=weekOf(d,base,w.weekStart);
+    const v=multiple(cw,bw);if(v!=null&&isFinite(v))vals.push(v);
+  });
+  if(!vals.length)return {lo:1,hi:2};
+  const lo=Math.min(1,...vals),hi=Math.max(1,...vals);
+  return {lo,hi:hi>lo?hi:lo+1};
+}
+function multColor(v,scale){
+  if(v==null||!isFinite(v))return {bg:'',fg:''};
+  const t=Math.max(0,Math.min(1,(v-scale.lo)/(scale.hi-scale.lo)));
+  // 绿(150°) → 黄(45°) → 红(0°)
+  const hue=150*(1-t);
+  return {bg:`hsl(${hue.toFixed(0)},70%,92%)`,fg:`hsl(${hue.toFixed(0)},72%,28%)`};
+}
+
+// ---------- banner ----------
+function banner(kind,badge,msg){
+  $('#banner').className='banner '+kind;
+  $('#banner').innerHTML=`<span class="badge">${esc(badge)}</span><span class="msg">${msg}</span>`;
+}
+function defaultBanner(){
+  const s=sheet(),d=s.data;
+  if(!d||!allAsins(d).length){banner('','空白工作台','仅实时数据模式。输入 ASIN 并点击「查询并加入监控」后才会向 SIF 请求真实数据；不使用演示数据，失败也不会伪造数值。');return;}
+  const n=allAsins(d).length,w=weekList(d).length;
+  const partial=d.failures&&d.failures.length;
+  banner(partial?'error':'live',partial?'部分成功':'实时数据已加载',
+    `<b>${n} 个 ASIN · ${w} 周</b> · 拉取于 ${esc(new Date(d.meta.fetchedAt).toLocaleString('zh-CN'))}`+
+    (partial?` · <span style="color:var(--down)">失败：${esc(d.failures.map(f=>f.asin+'（'+(f.error.code||'错误')+'）').join('、'))}</span>`:'')+
+    ' · 结果已保存到本机，刷新不丢失。');
+}
+
+// ---------- render: query ----------
+let pendingAsins=[];
+function renderTagInput(){
+  const box=$('#tagInput'),inp=$('#asinInput');
+  box.querySelectorAll('.tag').forEach(t=>t.remove());
+  pendingAsins.forEach((a,i)=>{
+    const t=document.createElement('span');t.className='tag';
+    t.innerHTML=esc(a)+`<button data-i="${i}" title="移除">×</button>`;
+    t.querySelector('button').onclick=()=>{pendingAsins.splice(i,1);renderTagInput()};
+    box.insertBefore(t,inp);
+  });
+  inp.placeholder=pendingAsins.length?'继续添加…':'例如 B0F4WWVP4W，回车添加';
+}
+function addAsins(raw){
+  raw.split(/[\s,，;；]+/).map(x=>x.trim().toUpperCase()).filter(x=>/^[A-Z0-9]{10}$/.test(x)).forEach(a=>{
+    if(!pendingAsins.includes(a)&&pendingAsins.length<8)pendingAsins.push(a);
+  });
+  renderTagInput();
+}
+function syncQueryFromSheet(){
+  const s=sheet();
+  // 输入框只服务于「新建一组」：切换组时不再把该组 ASIN 回填，避免误把旧 ASIN 加进新组
+  $('#country').value=s.country;$('#startDate').value=s.startDate;$('#endDate').value=s.endDate;
+  renderTagInput();
+}
+// 当前查看的产品（趋势与表格共用切换）
+function viewAsin(d){
+  const list=allAsins(d);
+  if(state.settings.viewAsin&&list.includes(state.settings.viewAsin))return state.settings.viewAsin;
+  return list[0]||null;
+}
+// 监控产品核心指标：图片 + 品牌 + 标题 + 最新完整周六项指标
+function renderProducts(){
+  const s=sheet(),d=s.data,list=allAsins(d),products=s.products||{};
+  const sec=$('#productSection'),grid=$('#productGrid');
+  if(!list.length){sec.style.display='none';return}
+  sec.style.display='';
+  const weeks=weekList(d),base=baselineOf(s,d),mode=state.settings.snapMode;
+  const last=weeks[weeks.length-1];
+  const missing=list.filter(a=>!products[a]||!products[a].img).length;
+  $('#productHint').textContent=(missing
+    ? `${missing} 个产品资料缺失，正在自动拉取…`
+    : '产品图片与品牌来自 SIF · 已本地缓存')+' · 每个产品取最新完整周 · 流量倍数按产品独立色阶';
+  const share=(v,t)=>(v==null||t==null||!t||!isFinite(v)||!isFinite(t))?'—':(v/t*100).toFixed(1)+'%';
+  const pm=(k,v,style='',cls='')=>`<div class="pmetric"><div class="pk">${k}</div><div class="pv${cls?' '+cls:''}"${style?` style="${style}"`:''}>${v}</div></div>`;
+  grid.innerHTML=list.map((a,idx)=>{
+    const pr=products[a]||{},color=SERIES_COLORS[idx%SERIES_COLORS.length],mscale=multScaleFor(d,a,base);
+    const img=pr.img
+      ? `<img class="pimg" src="${esc(pr.img)}" alt="${esc(pr.title||a)}" onerror="this.outerHTML='<div class=&quot;pimg-ph&quot;>📦</div>'">`
+      : `<div class="pimg-ph">◌</div>`;
+    const w=last?weekOf(d,a,last.weekStart):null;
+    const bw=last?weekOf(d,base,last.weekStart):null;
+    const mult=multiple(w,bw),mcol=multColor(mult,mscale);
+    const price=pick(w,mode,'price','pricePeriodEnd'),bsr=pick(w,mode,'bsr','bsrPeriodEnd');
+    const mets=pm('全部流量',w&&w.traffic!=null?fmt(w.traffic,2):'—')
+      +pm('自然流量占比',w?share(w.nf,w.traffic):'—')
+      +pm('广告流量占比',w?share(w.ad,w.traffic):'—')
+      +pm('售价',price==null?'—':'$'+fmt(price))
+      +pm('排名',bsr==null?'—':fmt(bsr,0))
+      +pm('流量倍数',mult==null?'—':fmt(mult,2)+'×',mcol.bg?`background:${mcol.bg};color:${mcol.fg}`:'','mult');
+    return `<div class="product-card" data-asin="${esc(a)}">
+      <div class="pcard-top">${img}<div class="pinfo">
+        <div class="pbrand"><i class="pdot" style="background:${color}"></i>${esc(pr.brand||'品牌待拉取')}</div>
+        <div class="pasin">${esc(a)}</div>
+        <div class="ptitle" title="${esc(pr.title||'')}">${esc(pr.title||'产品资料加载中…')}</div>
+        ${last?`<div class="pweek">最新完整周 ${esc(last.label)}</div>`:''}
+      </div></div>
+      <div class="pmetrics">${mets}</div>
+    </div>`;
+  }).join('');
+}
+function renderProdTabs(el,list,current){
+  const products=sheet().products||{};
+  el.innerHTML=list.length?list.map(a=>{
+    const pr=products[a]||{};
+    return `<button class="prod-chip ${a===current?'on':''}" data-asin="${esc(a)}" title="${esc(pr.title||a)}">${pr.img?`<img src="${esc(pr.img)}" alt="" onerror="this.style.display='none'">`:''}${esc(a)}</button>`;
+  }).join(''):'<span style="color:var(--muted);font-size:12px">暂无产品</span>';
+  el.querySelectorAll('.prod-chip').forEach(b=>b.onclick=()=>{
+    state.settings.viewAsin=b.dataset.asin;state.settings.focusAsin=b.dataset.asin;save();renderProducts();renderMatrix();renderTable();
+  });
+}
+
+// ---------- render: chart ----------
+const METRICS=[
+  {key:'traffic',name:'全部流量',unit:'流量分',get:(w)=>w?w.traffic:null},
+  {key:'price',name:'售价',unit:'$',get:(w,mode)=>w?pick(w,mode,'price','pricePeriodEnd'):null},
+  {key:'bsr',name:'BSR 排名',unit:'名次',get:(w,mode)=>w?pick(w,mode,'bsr','bsrPeriodEnd'):null,invert:true},
+  {key:'multiple',name:'流量倍数',unit:'×',get:(w,mode,d,a,b)=>multiple(w,b)},
+];
+const SERIES_COLORS=['#d97706','#2563eb','#0d9488','#8b5cf6','#d64545','#0891b2','#c026d3','#65a30d'];
+function fmtMetric(m,v){return v==null?'—':(m.key==='bsr'?fmt(v,0):m.key==='multiple'?fmt(v,2)+'×':m.unit==='$'?'$'+fmt(v,2):fmt(v,2))}
+
+// 一张图里画所有产品的折线，每个产品一种颜色
+function chartMulti(d,list,metric,base,mode,weeks,hidden){
+  const W=520,H=190,padL=10,padR=10,padT=10,padB=26,n=weeks.length;
+  const series=list.map(a=>({
+    asin:a,color:SERIES_COLORS[list.indexOf(a)%SERIES_COLORS.length],
+    vals:weeks.map(w=>metric.get(weekOf(d,a,w.weekStart),mode,d,a,weekOf(d,base,w.weekStart))),
+  }));
+  const visible=series.filter(s=>!hidden.has(s.asin));
+  const good=visible.flatMap(s=>s.vals).filter(v=>v!=null&&isFinite(v));
+  if(!good.length||n<1)return {html:`<svg viewBox="0 0 ${W} ${H}"></svg>`,x:i=>0,W,H,padB};
+  let lo=Math.min(...good),hi=Math.max(...good);
+  if(hi===lo){hi=lo+Math.max(1,Math.abs(lo)*.2);lo=lo-Math.max(1,Math.abs(lo)*.2)}
+  const x=i=>n===1?(padL+W-padR)/2:padL+i*(W-padL-padR)/(n-1);
+  const y=v=>H-padB-((v-lo)/(hi-lo))*(H-padB-padT);
+  const baseLine=metric.key==='multiple'&&lo<=1&&hi>=1?`<line class="base" x1="${padL}" y1="${y(1)}" x2="${W-padR}" y2="${y(1)}"/>`:'';
+  const lines=visible.map(s=>{
+    const pts=[];s.vals.forEach((v,i)=>{if(v!=null&&isFinite(v))pts.push([x(i),y(v)])});
+    if(!pts.length)return '';
+    const path=pts.map((p,i)=>(i?'L':'M')+p[0].toFixed(1)+','+p[1].toFixed(1)).join(' ');
+    const dots=pts.map(p=>`<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="2.6" fill="#fff" stroke="${s.color}" stroke-width="1.8"/>`).join('');
+    return `<path d="${path}" fill="none" stroke="${s.color}" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" opacity=".92"/>${dots}`;
+  }).join('');
+  const labelEvery=Math.max(1,Math.ceil(n/7));
+  const labels=weeks.map((w,i)=>i%labelEvery===0||i===n-1?`<text class="xlabel" x="${x(i)}" y="${H-6}" text-anchor="middle">${esc(w.label.split('–')[0])}</text>`:'').join('');
+  const hits=weeks.map((w,i)=>`<rect class="hit" data-i="${i}" x="${(x(i)-(W-padL-padR)/(2*n)).toFixed(1)}" y="0" width="${((W-padL-padR)/n).toFixed(1)}" height="${H}"/>`).join('');
+  return {html:`<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
+      <line class="axis" x1="0" y1="${H-padB}" x2="${W}" y2="${H-padB}"/>${baseLine}
+      ${lines}${labels}
+      <line class="hover-line" x1="-10" y1="0" x2="-10" y2="${H-padB}" style="display:none"/>
+      ${hits}
+    </svg>`,x,W,H,padB,series};
+}
+function renderMatrix(){
+  const s=sheet(),d=s.data,list=allAsins(d),weeks=weekList(d),base=baselineOf(s,d),mode=state.settings.snapMode;
+  const products=s.products||{};
+  $('#baseline').innerHTML=list.length?list.map(a=>`<option value="${esc(a)}" ${a===base?'selected':''}>${esc(a)}</option>`).join(''):'<option>—</option>';
+  renderProdTabs($('#prodTabs'),list,viewAsin(d));
+  const el=$('#matrix');
+  if(!list.length||!weeks.length){el.innerHTML='<div class="empty" style="grid-column:1/-1"><div class="big">◌</div>暂无真实数据 · 请先在上方输入 ASIN 并查询</div>';return;}
+  const hidden=state.settings.hiddenSeries||(state.settings.hiddenSeries={});
+  const gn=s.groupName?` · ${esc(s.groupName)}`:'';
+  // 产品图片 + 色卡图例（点击切换显隐）
+  let legend=`<div class="trend-legend">`;
+  list.forEach(a=>{
+    const pr=products[a]||{},color=SERIES_COLORS[list.indexOf(a)%SERIES_COLORS.length],off=!!hidden[a];
+    legend+=`<span class="lg-item ${off?'off':''}" data-asin="${esc(a)}" title="${esc(pr.title||a)}"><i class="sw" style="background:${color}"></i>${pr.img?`<img src="${esc(pr.img)}" alt="" onerror="this.style.display='none'">`:''}${esc(a)}</span>`;
+  });
+  legend+=`</div>`;
+  let html=`<div style="grid-column:1/-1;color:var(--muted);font-size:12px;padding:0 2px">${gn?`<b style="color:var(--navy)">${gn}</b> · `:''}共 ${weeks.length} 周 · ${esc(weeks[0].label)} → ${esc(weeks[weeks.length-1].label)} · 所有产品对比（点击图例可隐藏）</div>`;
+  html+=`<div style="grid-column:1/-1">${legend}</div>`;
+  METRICS.forEach(m=>{
+    const c=chartMulti(d,list,m,base,mode,weeks,new Set(list.filter(a=>hidden[a])));
+    const unit=m.key==='multiple'?'倍数':m.key==='bsr'?'大类排名（越低越好）':m.unit;
+    html+=`<div class="trend-card" data-metric="${m.key}"><h4>${m.name}</h4><div class="u">${esc(unit)}</div>${c.html}</div>`;
+  });
+  el.innerHTML=html;
+  // 图例点击切换显隐
+  el.querySelectorAll('.lg-item').forEach(it=>it.onclick=()=>{
+    const a=it.dataset.asin;hidden[a]=!hidden[a];save();renderMatrix();
+  });
+  // 悬停：竖线 + 该周所有产品数值
+  el.querySelectorAll('.trend-card').forEach(card=>{
+    const m=METRICS.find(x=>x.key===card.dataset.metric);
+    const svg=card.querySelector('svg'),hl=svg.querySelector('.hover-line');
+    if(!hl)return;
+    const W=520,padL=10,padR=10,n=weeks.length;
+    card.querySelectorAll('.hit').forEach(h=>{
+      h.onmousemove=ev=>{
+        const i=+h.dataset.i,w=weeks[i];
+        const xx=n===1?(padL+W-padR)/2:padL+i*(W-padL-padR)/(n-1);
+        hl.style.display='';hl.setAttribute('x1',xx);hl.setAttribute('x2',xx);
+        const rows=list.filter(a=>!hidden[a]).map(a=>{
+          const color=SERIES_COLORS[list.indexOf(a)%SERIES_COLORS.length],pr=products[a]||{};
+          const v=m.get(weekOf(d,a,w.weekStart),mode,d,a,weekOf(d,base,w.weekStart));
+          const img=pr.img?`<img src="${esc(pr.img)}" alt="" onerror="this.style.display='none'">`:'<span class="t-ph">📦</span>';
+          return `<div class="t-prod">${img}<div class="t-pinfo">
+            <div class="t-brand">${esc(pr.brand||'品牌待拉取')}</div>
+            <div class="t-asin" style="color:${color}">${esc(a)}</div>
+            ${pr.title?`<div class="t-title" title="${esc(pr.title)}">${esc(pr.title)}</div>`:''}
+          </div><span class="t-val">${esc(fmtMetric(m,v))}</span></div>`;
+        }).join('');
+        const tip=$('#tip');tip.innerHTML=`<div class="t-h">${m.name} · ${esc(w.label)}</div>${rows}`;tip.style.display='block';
+        let left=ev.clientX+14,top=ev.clientY+14;
+        if(tip.getBoundingClientRect){
+          const r=tip.getBoundingClientRect();
+          if(left+r.width>innerWidth-8)left=ev.clientX-r.width-14;
+          if(top+r.height>innerHeight-8)top=innerHeight-r.height-8;
+        }
+        tip.style.left=Math.max(8,left)+'px';tip.style.top=Math.max(8,top)+'px';
+      };
+      h.onmouseleave=()=>{hl.style.display='none';$('#tip').style.display='none'};
+    });
+  });
+}
+
+// ---------- render: table ----------
+// 按导出表格（1.xlsx）版式展示：周度 + 每个 ASIN 一组 7 列
+const XL_COLS=['BSR 排名','售价(USD)','全部流量','自然流量','SP 广告流量','变化','流量倍数'];
+const XL_COL_CLS=['c-bsr','c-price','c-tf','c-nf','c-ad','c-chg','c-mult'];
+function renderTable(){
+  const s=sheet(),d=s.data,list=allAsins(d),weeks=weekList(d),base=baselineOf(s,d),mode=state.settings.snapMode;
+  const el=$('#tableScroll'),products=s.products||{};
+  $('#tableNote').innerHTML=`${s.groupName?`<b>${esc(s.groupName)}</b> · `:''}${list.length} 个产品 × ${weeks.length} 周 · 每组 7 列与导出 Excel 一致${s.baseline?` · 基准 ${esc(s.baseline)}`:''} · 流量倍数按每个产品独立色阶 <span style="color:#15803D">小→绿</span> / <span style="color:#C81E1E">大→红</span>`;
+  if(!list.length||!weeks.length){el.innerHTML='<div class="empty">暂无真实数据 · 查询后生成周度数据表</div>';return;}
+  const ghBg=['#DCE6FC','#FDEFD8','#D8EEEC','#ECE5FE'],ghFg=['#2563EB','#F59E0B','#0D9488','#8B5CF6'];
+  const shBg=['#E9EFFD','#FEF5E7','#E7F4F3','#F3EFFE'],dtBg=['#F7FAFE','#FFFCF6','#F7FBFB','#FBF9FF'];
+  // 固定列宽（必须放在 colgroup，table-layout:fixed 才生效）
+  let h='<table class="xl-table"><colgroup><col style="width:92px">';
+  list.forEach(()=>{XL_COL_CLS.forEach(c=>{h+=`<col class="${c}">`})});
+  h+='</colgroup><thead>';
+  // 第 1 行：ASIN 分组标题（合并 7 列）
+  h+='<tr class="gh"><th class="xl-week" rowspan="2">周度</th>';
+  list.forEach((a,i)=>{
+    const g=i%4,pr=products[a]||{};
+    const title=(a===base?'【基准】':'')+a+(pr.brand?` · ${pr.brand}`:'');
+    h+=`<th colspan="7" style="background:${ghBg[g]};color:${ghFg[g]}">${pr.img?`<img class="pimg-xs" src="${esc(pr.img)}" alt="" onerror="this.style.display='none'">`:''}${esc(title)}</th>`;
+  });
+  h+='</tr><tr class="sh">';
+  // 第 2 行：字段名（变化列橙底白字）
+  list.forEach((a,i)=>{
+    const g=i%4;
+    XL_COLS.forEach((label,j)=>{
+      h+=`<th style="background:${j===5?'#F59E0B':shBg[g]};color:${j===5?'#FFFFFF':'#1F2937'}">${label}</th>`;
+    });
+  });
+  h+='</tr></thead><tbody>';
+  weeks.forEach((w,wi)=>{
+    const hi=state.settings.focusWeek===w.weekStart;
+    h+=`<tr class="${hi?'hi':''}" data-week="${esc(w.weekStart)}"><td class="xl-week">${esc(w.label)}${w.partial?' <span style="color:#94a3b8">*</span>':''}</td>`;
+    list.forEach((a,i)=>{
+      const g=i%4,cw=weekOf(d,a,w.weekStart),pw=wi>0?weekOf(d,a,weeks[wi-1].weekStart):null;
+      const bw=weekOf(d,base,w.weekStart),ascale=multScaleFor(d,a,base);
+      const bsr=pick(cw,mode,'bsr','bsrPeriodEnd'),price=pick(cw,mode,'price','pricePeriodEnd');
+      const traffic=cw?cw.traffic:null,nf=cw?cw.nf:null,ad=cw?cw.ad:null;
+      const mult=a===base?(traffic!=null?1:null):(bw&&bw.traffic&&traffic?bw.traffic/traffic:null);
+      const chg=(cw&&pw&&cw.traffic!=null&&pw.traffic!=null&&pw.traffic!==0)?(cw.traffic-pw.traffic)/Math.abs(pw.traffic):null;
+      const bg=dtBg[g];
+      const cell=(v,f)=>`<td style="background:${bg}">${v==null?'':f(v)}</td>`;
+      h+=cell(bsr,x=>fmt(x,0));
+      h+=cell(price,x=>fmt(x,2));
+      h+=cell(traffic,x=>fmt(x,0));
+      h+=cell(nf,x=>fmt(x,0));
+      h+=cell(ad,x=>fmt(x,0));
+      // 变化列：涨绿跌红
+      const chgCls=chg==null?'chg-flat':(chg>0?'chg-up':(chg<0?'chg-down':'chg-flat'));
+      h+=`<td class="${chgCls}">${chg==null?'':pct(chg)}</td>`;
+      const mcol=multColor(mult,ascale);
+      h+=`<td style="background:${mcol.bg||bg};color:${mcol.fg||'#1F2937'};font-weight:700">${mult==null?'':fmt(mult,2)+'×'}</td>`;
+    });
+    h+='</tr>';
+  });
+  h+='</tbody></table>';el.innerHTML=h;
+  el.querySelectorAll('tr[data-week]').forEach(tr=>tr.onclick=()=>{const k=tr.dataset.week;state.settings.focusWeek=state.settings.focusWeek===k?null:k;save();renderTable()});
+}
+
+// ---------- history ----------
+function sameAsinList(a,b){
+  if(!Array.isArray(a)||!Array.isArray(b)||a.length!==b.length)return false;
+  return a.every((x,i)=>x===b[i]);
+}
+// 找到历史记录对应的已有工作表：优先用显式关联的 sheetId，其次按名称+ASIN+日期匹配旧的历史副本，最后用归档来源工作表。
+function sheetForHistory(h){
+  let s=state.sheets.find(x=>x.historyId===h.id);
+  if(s)return s;
+  if(h.name){
+    s=state.sheets.find(x=>(x.groupName||x.name)===h.name && sameAsinList(x.asins,h.asins) && x.startDate===h.startDate && x.endDate===h.endDate);
+    if(s)return s;
+  }
+  return state.sheets.find(x=>x.id===h.sheetId)||null;
+}
+function renderHistory(){
+  const el=$('#hist');
+  if(!state.history.length){el.innerHTML='<div class="empty" style="width:100%;padding:16px">暂无历史记录 · 每次成功查询后自动归档</div>';return;}
+  const cur=sheet();
+  el.innerHTML=state.history.slice(0,24).map(h=>{
+    const isActive=h.sheetId===state.activeSheetId||(cur&&cur.historyId===h.id);
+    return `<div class="hist-item${isActive?' active':''}" data-id="${h.id}" title="点击展示该组数据，不请求接口">
+    <span class="hist-main">${h.name?`<b>${esc(h.name)}</b>`:`<b>${esc(h.asins.slice(0,4).join(', '))}${h.asins.length>4?'…':''}</b>`}</span>
+    <span class="hist-actions"><button class="hist-ren" data-ren="${h.id}" title="重命名">✎</button><button class="hist-del" data-del="${h.id}" title="删除">×</button></span>
+  </div>`;}).join('');
+  el.querySelectorAll('.hist-item').forEach(it=>it.onclick=e=>{
+    if(e.target.closest&&e.target.closest('.hist-actions'))return;
+    const h=state.history.find(x=>x.id===it.dataset.id);if(!h)return;
+    let s=sheetForHistory(h);
+    const isOrigin=!!s&&s.id===h.sheetId;
+    const created=!s;
+    if(!s){s=blankSheet(h.name||('监控组 '+(state.sheets.length+1)),h.name||'');state.sheets.push(s)}
+    // 快照比当前工作表新、工作表无数据、或当前 ASIN 组已与该归档不一致时回写。
+    // 最后一条保证点历史组只展示该组数据，不会残留之前误并入的其他 ASIN。
+    const snapTs=(h.data&&h.data.meta&&h.data.meta.fetchedAt)||h.at||0;
+    const curTs=(s.data&&s.data.meta&&s.data.meta.fetchedAt)||0;
+    const asinsDiffer=!sameAsinList(s.asins,h.asins);
+    if(created||!s.data||asinsDiffer||snapTs>curTs){
+      s.asins=[...(h.asins||[])];s.country=h.country;s.startDate=h.startDate;s.endDate=h.endDate;
+      sanitizeHistoryData(h);
+      s.data=cloneData(h.data);s.baseline=(h.asins||[])[0]||null;s.products=cloneData(h.products||s.products||{});
+    }
+    if(h.name&&(created||!isOrigin)){s.groupName=h.name;s.name=h.name}
+    // 记住这份归档对应的工作表，后续再点同一历史直接切回，不再新增
+    s.historyId=h.id;
+    state.activeSheetId=s.id;state.settings.viewAsin=null;syncCachedProfiles();save();renderAll();defaultBanner();
+  });
+  el.querySelectorAll('[data-ren]').forEach(b=>b.onclick=e=>{
+    e.stopPropagation();
+    const h=state.history.find(x=>x.id===b.dataset.ren);if(!h)return;
+    const name=prompt('重命名历史查询',h.name||'');if(name===null)return;
+    h.name=name.trim();
+    const gs=state.sheets.find(x=>x.id===h.sheetId||x.historyId===h.id);
+    if(gs){gs.groupName=h.name;gs.name=h.name}
+    save();renderAll();
+  });
+  el.querySelectorAll('[data-del]').forEach(b=>b.onclick=e=>{
+    e.stopPropagation();
+    const h=state.history.find(x=>x.id===b.dataset.del);if(!h)return;
+    const label=h.name||h.asins.slice(0,4).join(', ');
+    if(!confirm(`删除监控组「${label}」？该组的本地缓存会一并删除，可重新查询恢复。`))return;
+    state.history=state.history.filter(x=>x.id!==h.id);
+    // 没有 Sheet 标签后，历史列表就是组列表：删除组时一并移除对应缓存，避免残留无法访问的孤儿数据
+    const target=state.sheets.find(x=>x.id===h.sheetId||x.historyId===h.id);
+    if(target&&state.sheets.length>1&&!state.history.some(x=>x.sheetId===target.id)){
+      state.sheets=state.sheets.filter(x=>x.id!==target.id);
+      if(state.activeSheetId===target.id)state.activeSheetId=state.sheets[0].id;
+    }
+    save();renderAll();defaultBanner();
+  });
+}
+
+// ---------- API ----------
+// 页面可能由代理托管（127.0.0.1:8787），也可能被直接以 file:// 打开或在预览面板中打开。
+// 前者用相对路径即可；后者需要显式指向本地代理的绝对地址，否则 /sif/api 会打到错误的地方导致 Failed to fetch。
+function apiBase(){
+  // 只要由 8787 代理托管（本机 127.0.0.1 或局域网 IP），就用相对路径，请求同源
+  if (location.port==='8787') return '';
+  // 其他情况（file:// 直开或预览面板）回退到运行本服务的那台机器
+  return location.protocol+'//'+(location.hostname||'127.0.0.1')+':8787';
+}
+(function(){
+  var el=document.getElementById('apiSourceLabel');
+  if(el) el.textContent=(apiBase()||location.origin)+'/sif/api';
+})();
+async function api(path,opt){
+  const url=apiBase()+path;
+  let res;
+  try{ res=await fetch(url,opt); }
+  catch(e){
+    const hint = apiBase() ? '（页面不是从 8787 代理打开的，已自动指向本机代理 '+apiBase()+'。若仍失败，请确认代理窗口正在运行）' : '';
+    throw {code:'FETCH_FAILED',message:'无法连接本地代理'+hint+'：'+(e.message||'Failed to fetch')};
+  }
+  let j;try{j=await res.json()}catch(_){throw {code:'BAD_RESPONSE',message:'本地代理返回了非 JSON 内容（代理是否已启动？）'}}
+  if(!res.ok||j.ok===false){
+    // 透传服务端附带的上下文（如在线版的 pending / agentOnline），供上层区分处理
+    const err=Object.assign({code:'HTTP_'+res.status,message:'请求失败'},j.error||{});
+    if(j.pending!==undefined)err.pending=j.pending;
+    if(j.agentOnline!==undefined)err.agentOnline=j.agentOnline;
+    throw err;
+  }
+  return j;
+}
+function setLoading(on){
+  $('#btnQuery').disabled=on;$('#btnForce').disabled=on;$('#btnPriceFix').disabled=on;
+  $('#qstatus').textContent=on?'正在请求 SIF 真实数据…':'等待查询';
+  if(on)banner('loading','请求中','正在获取 SIF 真实数据，请稍候…');
+}
+// 按 周日~周六 切分日期区间，返回每周起始日
+function weekStartOf(dateStr){
+  const d=new Date(dateStr+'T00:00:00Z');d.setUTCDate(d.getUTCDate()-d.getUTCDay());return d.toISOString().slice(0,10);
+}
+function weekEndOf(ws){const d=new Date(ws+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+6);return d.toISOString().slice(0,10)}
+function weeksInRange(start,end){
+  const out=[];const endD=new Date(end+'T00:00:00Z');let cur=weekStartOf(start);
+  while(new Date(cur+'T00:00:00Z')<=endD&&out.length<400){
+    out.push({start:cur,end:weekEndOf(cur)});
+    const d=new Date(cur+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+7);cur=d.toISOString().slice(0,10);
+  }
+  return out;
+}
+function cachedWeeks(s,asin){
+  const today=localTodayStr();
+  const ws=(s.data&&s.data.asins&&s.data.asins[asin]&&s.data.asins[asin].weeks)||[];
+  return new Set(ws.filter(w=>w&&weekEndOf(w.weekStart)<today&&(w._v||0)>=DATA_VERSION).map(w=>w.weekStart));
+}
+// 跨组复用：新建组或刷新时，先把本机其他监控组/归档里同 ASIN 的已缓存完整周复制过来。
+// 否则同一个 ASIN 加到第二个组时会把历史周重新拉一遍，白白消耗额度。
+function hydrateFromCache(s,asins,country){
+  s.data=s.data||{asins:{},weeks:[],meta:{},failures:[]};
+  s.data.asins=s.data.asins||{};
+  const today=localTodayStr(),sources=[];
+  state.sheets.forEach(x=>{
+    if(x.id===s.id)return;
+    if(country&&x.country&&x.country!==country)return;
+    if(x.data&&x.data.asins)sources.push(x.data);
+  });
+  state.history.forEach(h=>{
+    if(country&&h.country&&h.country!==country)return;
+    if(h.data&&h.data.asins)sources.push(h.data);
+  });
+  let added=0;
+  asins.forEach(a=>{
+    const local=(s.data.asins[a]&&s.data.asins[a].weeks)||[];
+    const have=new Set(local.map(w=>w.weekStart)),add=[];
+    sources.forEach(d=>{
+      const arr=(d.asins[a]&&d.asins[a].weeks)||[];
+      arr.forEach(w=>{
+        if(w&&w.weekStart&&!have.has(w.weekStart)&&weekEndOf(w.weekStart)<today&&(w._v||0)>=DATA_VERSION&&!add.some(x=>x.weekStart===w.weekStart))add.push(cloneData(w));
+      });
+    });
+    if(add.length){
+      if(!s.data.asins[a])s.data.asins[a]={weeks:[]};
+      s.data.asins[a].weeks=[...local,...add].sort((x,y)=>x.weekStart.localeCompare(y.weekStart));
+      added+=add.length;
+    }
+  });
+  if(added){
+    const keys=new Set();Object.values(s.data.asins).forEach(x=>(x.weeks||[]).forEach(w=>keys.add(w.weekStart)));
+    const old=s.data.weeks||[];
+    s.data.weeks=[...keys].sort().map(k=>{
+      let m=old.find(w=>w.weekStart===k);
+      if(!m)sources.some(d=>{m=(d.weeks||[]).find(w=>w.weekStart===k);return !!m});
+      if(m)return cloneData(m);
+      const end=weekEndOf(k);
+      return {weekStart:k,weekEnd:end,label:`${k.slice(5).replace('-','/')}–${end.slice(5).replace('-','/')}`,partial:false};
+    });
+  }
+  return added;
+}
+
+// 把当前监控组归档到「历史查询」列表。每次「查询并加入监控」都会生成一条新组记录。
+function archiveGroup(s,country,startDate,endDate){
+  const sig=(s.groupName||s.name)+'|'+(s.asins||[]).join(',')+'|'+startDate+'|'+endDate;
+  state.history=state.history.filter(h=>h.sig!==sig||h.sheetId!==s.id);
+  state.history.unshift({id:uid(),sig,sheetId:s.id,name:s.groupName||s.name,asins:[...(s.asins||[])],country,startDate,endDate,data:cloneData(s.data),products:cloneData(s.products||{}),at:Date.now()});
+  state.history=state.history.slice(0,30);
+}
+// 刷新时更新当前监控组对应的历史记录，不新增组、不改组名。
+function updateHistoryForSheet(s,country,startDate,endDate){
+  const h=state.history.find(x=>x.sheetId===s.id||x.id===s.historyId);
+  if(!h){
+    // 没有关联历史记录时回退到归档（理论上只在空白工作表直接刷新时出现）
+    archiveGroup(s,country,startDate,endDate);
+    return;
+  }
+  h.name=s.groupName||s.name||h.name;
+  h.asins=[...(s.asins||[])];
+  h.country=country;
+  h.startDate=startDate;
+  h.endDate=endDate;
+  h.data=cloneData(s.data);
+  h.products=cloneData(s.products||{});
+  h.at=Date.now();
+  h.sig=h.name+'|'+(h.asins||[]).join(',')+'|'+startDate+'|'+endDate;
+  h.sheetId=s.id;
+  // 不调整 history 列表顺序，保持用户原有的排序；只更新数据和签名。
+}
+function clearQueryInputs(){pendingAsins=[];renderTagInput()}
+
+/**
+ * 两个按钮都是"增量"：只请求本地尚未缓存的周，绝不重新拉取历史数据。
+ * - 查询并加入监控(force=false)：目标 = 输入框中的 ASIN（可新增监控对象）
+ * - 刷新(force=true)：目标 = 当前监控组已存的 ASIN（刷新历史已入库对象的新周）
+ */
+async function runQuery(force){
+  let s=sheet();
+  const country=$('#country').value,startDate=$('#startDate').value,endDate=$('#endDate').value;
+  // 刷新针对已入库 ASIN；查询并加入监控针对输入框 ASIN
+  let asins=force?[...(s.asins||[])]:[...pendingAsins];
+  if(force&&!asins.length){alert('当前监控组还没有已入库的 ASIN，请先用「查询并加入监控」添加');return}
+  if(!force&&!asins.length){alert('请先输入至少一个 ASIN');return}
+  // 后端单次上限 8 个 ASIN（SIF 接口限制）。这里不再直接拦截，而是自动分批串行请求，
+  // 否则监控组一旦超过 8 个产品，「刷新」就永远点不动（曾导致看板长期停在旧数据）。
+  const MAX_PER_REQ=8;
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(startDate)||!/^\d{4}-\d{2}-\d{2}$/.test(endDate)||startDate>endDate){alert('请填写有效的起止日期');return}
+  // 「查询并加入监控」总是作为独立的新监控组展示，绝不并入当前打开的历史组。
+  // 只有当前 Sheet 完全空白时才复用它，避免凭空多出一个空标签。
+  let createdGroup=false;
+  if(!force){
+    const autoName='监控组 '+(state.sheets.length+1);
+    const hasData=!!(s.data&&Object.keys(s.data.asins||{}).length);
+    const isHistorySheet=!!s.historyId||state.history.some(h=>h.sheetId===s.id);
+    if(hasData||isHistorySheet){
+      s=blankSheet(autoName,autoName);
+      state.sheets.push(s);state.activeSheetId=s.id;createdGroup=true;
+    }
+    if(!s.groupName){s.groupName=autoName;s.name=autoName}
+    s.country=country;s.startDate=startDate;s.endDate=endDate;
+  }
+  pruneIncompleteWeeks(); // 页面可能跨天开着，查询前再清一次未结束周
+  const reusedWeeks=hydrateFromCache(s,asins,country); // 先复用本机其他组已缓存的同 ASIN 周，避免重复请求
+  // 未过完的周不拉取：把结束日收敛到最后一个已结束的周六
+  const requestedEnd=endDate,effectiveEnd=completeEndOf(endDate),skipIncomplete=requestedEnd!==effectiveEnd;
+  if(startDate>effectiveEnd){
+    banner('','暂无完整周',`<b>未结束的周已跳过</b> · 当前完整数据只到 ${esc(effectiveEnd)}，没有可拉取的完整周。请把起始日期提前，或等本周结束后再查询。`);
+    fillMissingProducts();return;
+  }
+  const skipTip=skipIncomplete?'，未结束周已跳过':'';
+
+  // 计算每个 ASIN 缺失的周（本地已缓存的一律不再请求）
+  const allWeeks=weeksInRange(startDate,effectiveEnd);
+  const needByAsin={};let needMin=null,needMax=null;
+  asins.forEach(a=>{
+    const have=cachedWeeks(s,a);
+    const need=allWeeks.filter(w=>!have.has(w.start)&&w.end>=startDate&&w.start<=effectiveEnd);
+    needByAsin[a]=need;
+    need.forEach(w=>{
+      if(needMin===null||w.start<needMin)needMin=w.start;
+      if(needMax===null||w.end>needMax)needMax=w.end;
+    });
+  });
+  const anyNeed=Object.values(needByAsin).some(x=>x.length);
+  if(!anyNeed){
+    // 即使全部来自本地缓存，「查询并加入监控」也要生成一个新的监控组并归档，方便在历史列表中单独查看
+    s.asins=[...asins];s.country=country;s.startDate=startDate;s.endDate=endDate;
+    if(!s.baseline||!allAsins(s.data).includes(s.baseline))s.baseline=allAsins(s.data)[0]||null;
+    s.updatedAt=Date.now();
+    if(force){
+      updateHistoryForSheet(s,country,startDate,endDate);
+    }else{
+      archiveGroup(s,country,startDate,endDate);clearQueryInputs();
+    }
+    save();renderAll();
+    banner('live',force?'无需刷新':'已新建监控组',`<b>${force?'已是最新':'已作为新监控组「'+esc(s.groupName||s.name)+'」加入历史列表'}</b> · ${esc(asins.join(', '))} 在 ${esc(startDate)}~${esc(effectiveEnd)} 内的完整周数据均已在本地缓存，未向 SIF 发起请求，不消耗额度。${reusedWeeks?` 已从本机其他监控组复用 ${reusedWeeks} 周。`:''}${skipIncomplete?' 未结束周已跳过。':''}`);
+    // 周数据无需刷新，但产品图片/品牌若缺失仍要补齐
+    fillMissingProducts();
+    return;
+  }
+  const reqStart=needMin<startDate?startDate:needMin;
+  const reqEnd=needMax>effectiveEnd?effectiveEnd:needMax;
+  setLoading(true);
+  $('#qstatus').textContent=`增量拉取 ${esc(reqStart)} ~ ${esc(reqEnd)}（已缓存周跳过${skipTip}）`;
+  // 需要拉取的 ASIN 才切批，避免对全缓存产品做空请求
+  const fetchAsins=asins.filter(a=>(needByAsin[a]||[]).length);
+  const batches=[];
+  for(let i=0;i<fetchAsins.length;i+=MAX_PER_REQ)batches.push(fetchAsins.slice(i,i+MAX_PER_REQ));
+  const merged={asins:{},weeks:[],meta:null,failures:[]};
+  try{
+    for(let bi=0;bi<batches.length;bi++){
+      const batch=batches[bi];
+      if(batches.length>1)$('#qstatus').textContent=`增量拉取 ${esc(reqStart)} ~ ${esc(reqEnd)} · 第 ${bi+1}/${batches.length} 批（${batch.length} 个 ASIN）`;
+      const j=await api('/sif/api/asin/weekly',{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({asins:batch,country,startDate:reqStart,endDate:reqEnd})});
+      // 把本批结果并入总结果（同 ASIN 覆盖，不同 ASIN 累加）
+      Object.assign(merged.asins,j.asins||{});
+      (j.failures||[]).forEach(f=>merged.failures.push(f));
+      merged.meta=merged.meta||j.meta;
+      const kset=new Set(merged.weeks.map(w=>w.weekStart));
+      (j.weeks||[]).forEach(w=>{if(!kset.has(w.weekStart)){merged.weeks.push(w);kset.add(w.weekStart);}});
+    }
+    const j=merged;
+    // 合并：只写入本地缺失的周，已缓存的周保持原值不变
+    const base=s.data&&s.data.asins?s.data:{asins:{},weeks:[],meta:{},failures:[]};
+    base.asins=base.asins||{};
+    asins.forEach(a=>{
+      const incoming=j.asins&&j.asins[a];if(!incoming)return;
+      const need=new Set((needByAsin[a]||[]).map(w=>w.start));
+      if(!base.asins[a])base.asins[a]={weeks:[]};
+      const add=(incoming.weeks||[]).filter(w=>need.has(w.weekStart));
+      add.forEach(w=>{w._v=DATA_VERSION;});
+      // 合并：用新数据覆盖同周（旧版本缓存需要被新口径替换；正常增量则无重叠）
+      const weekMap=new Map((base.asins[a].weeks||[]).map(w=>[w.weekStart,w]));
+      add.forEach(w=>weekMap.set(w.weekStart,w));
+      base.asins[a].weeks=[...weekMap.values()].sort((x,y)=>x.weekStart.localeCompare(y.weekStart));
+      if(incoming.latestPoint)base.asins[a].latestPoint=incoming.latestPoint;
+    });
+    const keys=new Set();Object.values(base.asins).forEach(x=>(x.weeks||[]).forEach(w=>keys.add(w.weekStart)));
+    base.weeks=[...keys].sort().map(k=>{
+      const existing=(s.data&&s.data.weeks||[]).find(w=>w.weekStart===k);
+      if(existing)return existing;
+      const fromJ=(j.weeks||[]).find(w=>w.weekStart===k);
+      if(fromJ)return fromJ;
+      const e=new Date(k+'T00:00:00Z'),en=weekEndOf(k);
+      return {weekStart:k,weekEnd:en,label:`${k.slice(5).replace('-','/')}–${en.slice(5).replace('-','/')}`,partial:false};
+    });
+    base.meta=j.meta||base.meta;
+    base.failures=j.failures||[];
+    s.data=base;
+    // 产品资料：全局缓存复用，只有当某 ASIN 从未成功查过（或失败超过 24h）才请求
+    s.products=s.products||{};
+    const needProfile=asins.filter(a=>needsProfile(a));
+    if(needProfile.length){
+      // 产品资料接口同样有单次数量上限，按 8 个一批串行请求
+      for(let pi=0;pi<needProfile.length;pi+=MAX_PER_REQ){
+        const pBatch=needProfile.slice(pi,pi+MAX_PER_REQ);
+        try{
+          const pj=await api('/sif/api/asin/profile',{method:'POST',headers:{'Content-Type':'application/json'},
+            body:JSON.stringify({asins:pBatch,country})});
+          pBatch.forEach(a=>{
+            const pr=pj.products&&pj.products[a];setProfile(a,pr,!!pr);
+          });
+        }catch(pe){
+          pBatch.forEach(a=>setProfile(a,null,false));
+          console.warn('产品资料拉取失败，不影响周数据',pe);
+        }
+      }
+    }
+    // 「查询并加入监控」按输入的 ASIN 建组；「刷新」必须保留组内原有的全部 ASIN
+    // （多批请求时 s.asins 不能被覆盖成顺序错乱/裁剪后的子集）
+    s.asins=[...new Set([...(s.asins||[]),...asins])];
+    s.country=country;s.startDate=startDate;s.endDate=endDate;
+    if(!s.baseline||!allAsins(s.data).includes(s.baseline))s.baseline=allAsins(s.data)[0]||null;
+    if(!viewAsin(s.data))state.settings.viewAsin=null;
+    s.updatedAt=Date.now();
+    if(force){
+      updateHistoryForSheet(s,country,startDate,endDate);
+    }else{
+      archiveGroup(s,country,startDate,endDate);clearQueryInputs();
+    }
+    save();
+    const added=asins.reduce((n,a)=>n+(needByAsin[a]||[]).length,0);
+    const failList=(j.failures||[]).map(f=>f.asin||f);
+    const batchTip=batches.length>1?` · 分 ${batches.length} 批请求`:'';
+    banner('live',force?'增量刷新完成':'已加入监控',
+      `<b>新增 ${added} 周数据</b> · 请求区间 ${esc(reqStart)}~${esc(reqEnd)}，已缓存周未重复拉取${skipTip}${batchTip} · 结果已保存到本机。`+
+      (reusedWeeks?` 已从本机其他监控组复用 ${reusedWeeks} 周。`:'')+
+      (createdGroup?` · 已作为独立监控组「${esc(s.groupName||s.name)}」展示，未并入原历史组。`:'')+
+      (force?` · 当前监控组「${esc(s.groupName||s.name)}」已更新，未新增组。`:'')+
+      (failList.length?` <span style="color:var(--down)">失败：${esc([...new Set(failList)].join('、'))}</span>`:''));
+    renderAll();
+  }catch(e){
+    if(e.code==='DATA_PENDING'){
+      // 在线版：数据由本机同步端推送。已登记任务，稍等后自动重试一次。
+      const online=!!e.agentOnline;
+      banner('loading','等待本机同步数据',
+        `<b>在线版取数说明</b> · ${esc(e.message||'')}<br>`+
+        (online
+          ? '已通知本机同步端取数，通常 10~30 秒完成，页面会自动重试。'
+          : '服务器同步端暂未就绪，请联系管理员检查服务状态，页面会自动重试。'));
+      setLoading(false);
+      schedulePendingRetry(force);
+      return;
+    }
+    if(e.code==='RATE_LIMITED'){
+      // SIF 上游限流：服务端已自动退避重试，这里给出明确指引，避免用户反复点查询加剧限流
+      banner('error','SIF 访问频繁',
+        `<b>上游限流</b> · SIF 暂时拒绝了取数请求（访问过于频繁）。服务端已自动重试，仍失败请稍等 1~2 分钟再查，`+
+        `并避免多人同时点「查询/刷新」。`);
+    }else{
+      banner('error','请求失败',`<b>${esc(e.code||'ERROR')}</b> · ${esc(e.message||'未知错误')}。已保存的真实数据保持不变，不会用演示数据替代。`);
+    }
+    console.error(e);
+  }finally{setLoading(false)}
+}
+
+/**
+ * 在线版轮询：数据尚未同步时，等本机同步端回传后自动重跑查询。
+ * 最多重试 12 次（约 60 秒），避免无限请求。
+ */
+let pendingTimer=null,pendingTries=0;
+function schedulePendingRetry(force){
+  if(pendingTimer){clearTimeout(pendingTimer);pendingTimer=null}
+  if(pendingTries>=12){pendingTries=0;return}
+  pendingTries++;
+  pendingTimer=setTimeout(async()=>{
+    pendingTimer=null;
+    try{
+      const h=await api('/sif/api/health');
+      if(!h.agentOnline)return;               // 本机不在线就先停下，等用户启动
+      await runQuery(force);
+      if(pendingTries>0){pendingTries=0}
+    }catch(_){}
+  },5000);
+}
+
+/**
+ * 按当前价格逻辑（Prime会员价/最终成交价/Buybox价/LD秒杀价取最低）重算已缓存周的售价列。
+ * 只覆盖价格相关字段；流量、自然/广告流量、BSR 等缓存值一律不动。
+ * 该操作是用户显式触发的历史价格迁移，会重新查询 SIF 并消耗额度。
+ */
+async function recalcCachedPrices(){
+  const s=sheet(),d=s.data,asins=allAsins(d);
+  if(!asins.length){banner('','无可更新数据','当前监控组还没有缓存的周数据，请先查询并加入监控。');return}
+  pruneIncompleteWeeks();
+  const today=localTodayStr(),keys=new Set();
+  asins.forEach(a=>(d.asins[a].weeks||[]).forEach(w=>{if(weekEndOf(w.weekStart)<today)keys.add(w.weekStart)}));
+  if(!keys.size){banner('','无可更新数据','当前没有已结束的完整周可更新。');return}
+  const starts=[...keys].sort(),minStart=starts[0],maxEnd=weekEndOf(starts[starts.length-1]);
+  if(!confirm(`重新查询 SIF 以更新缓存售价：${asins.length} 个 ASIN · ${minStart}~${maxEnd}。\n仅覆盖已缓存周的价格列（Prime/成交/Buybox/LD 取最低），流量、BSR 等缓存值不变。\n预计消耗 ${asins.length*2} 点额度，是否继续？`))return;
+  setLoading(true);
+  $('#qstatus').textContent=`重算缓存售价 ${esc(minStart)} ~ ${esc(maxEnd)}`;
+  try{
+    const j=await api('/sif/api/asin/weekly',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({asins,country:s.country||'US',startDate:minStart,endDate:maxEnd})});
+    const priceMap={};
+    asins.forEach(a=>{
+      const incoming=j.asins&&j.asins[a];if(!incoming)return;
+      const byWeek={};(incoming.weeks||[]).forEach(w=>byWeek[w.weekStart]=w);
+      priceMap[a]=byWeek;
+      (d.asins[a].weeks||[]).forEach(w=>{
+        const iw=byWeek[w.weekStart];if(!iw||!keys.has(w.weekStart))return;
+        w.price=iw.price;w.priceDate=iw.priceDate;w.priceSource=iw.priceSource;
+        w.pricePeriodEnd=iw.pricePeriodEnd;w.pricePeriodSource=iw.pricePeriodSource;
+      });
+    });
+    // 同步历史归档，避免载入旧快照后价格回退
+    state.history.forEach(h=>{
+      if(!h.data||!h.data.asins)return;
+      asins.forEach(a=>{
+        const byWeek=priceMap[a],hw=h.data.asins[a];if(!byWeek||!hw)return;
+        (hw.weeks||[]).forEach(w=>{
+          const iw=byWeek[w.weekStart];if(!iw)return;
+          w.price=iw.price;w.priceDate=iw.priceDate;w.priceSource=iw.priceSource;
+          w.pricePeriodEnd=iw.pricePeriodEnd;w.pricePeriodSource=iw.pricePeriodSource;
+        });
+      });
+    });
+    s.updatedAt=Date.now();save();renderAll();
+    const failed=j.failures&&j.failures.length;
+    banner(failed?'error':'live',failed?'部分更新':'缓存售价已更新',
+      `<b>已按最低价逻辑覆盖 ${keys.size} 个完整周的价格列</b> · 流量/BSR 等缓存值未改动 · 历史归档已同步。`+
+      (failed?` <span style="color:var(--down)">失败：${esc(j.failures.map(f=>f.asin).join('、'))}</span>`:''));
+  }catch(e){
+    banner('error','更新失败',`<b>${esc(e.code||'ERROR')}</b> · ${esc(e.message||'未知错误')}。原有缓存价格保持不变。`);
+  }finally{setLoading(false)}
+}
+
+// ---------- export ----------
+async function exportExcel(){
+  const s=sheet(),d=s.data,list=allAsins(d),weeks=weekList(d);
+  if(!list.length||!weeks.length){alert('当前监控组还没有真实数据可导出');return}
+  const btn=$('#btnExcel');const old=btn.textContent;btn.textContent='导出中…';btn.disabled=true;
+  try{
+    const payload={
+      sheetName:s.groupName||s.name, asins:list, baseline:baselineOf(s,d),
+      names:Object.fromEntries(list.map(a=>[a,(s.products||{})[a]?.title||''])),
+      startDate:s.startDate, endDate:s.endDate, snapMode:state.settings.snapMode,
+      weeks:weeks.map(w=>({weekStart:w.weekStart,weekEnd:w.weekEnd,label:w.label,partial:!!w.partial})),
+      data:d, meta:d.meta||{},
+    };
+    const res=await fetch(apiBase()+'/sif/api/export/xlsx',{
+      method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),
+    });
+    if(!res.ok){let msg='导出失败';try{const j=await res.json();msg=(j.error&&j.error.message)||msg}catch(_){ }throw new Error(msg)}
+    const blob=await res.blob();
+    const cd=res.headers.get('Content-Disposition')||'';
+    const m=cd.match(/filename\*=UTF-8''([^;]+)/);
+    const fname=m?decodeURIComponent(m[1]):`ASIN周度数据_${s.name}_${s.startDate}_${s.endDate}.xlsx`;
+    const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=fname;
+    document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),2000);
+  }catch(e){
+    alert('导出失败：'+(e.message||e.code||'未知错误')+'\n请确认本地代理窗口正在运行。');
+  }finally{btn.textContent=old;btn.disabled=false}
+}
+async function exportImage(){
+  const s=sheet(),d=s.data,list=allAsins(d),weeks=weekList(d);
+  if(!list.length||!weeks.length){alert('当前监控组还没有真实数据可导出');return}
+  const btn=$('#btnImage');const old=btn.textContent;btn.textContent='生成中…';btn.disabled=true;
+  try{
+    if(typeof htmlToImage==='undefined'){
+      throw new Error('图片组件未加载（html-to-image CDN 不可用），请检查网络后刷新页面重试');
+    }
+    const wrapper=$('#imageExportWrapper');
+    // 必须真实渲染（不能 visibility:hidden / z-index:-1 / 屏幕外），否则浏览器不绘制内容→导出的图是空白的
+    wrapper.innerHTML='';
+    wrapper.style.cssText='position:fixed;left:0;top:0;z-index:99999;background:#ffffff;padding:0;pointer-events:none;';
+    wrapper.style.opacity='0.01';   // 视觉上看不见，但仍会被绘制
+    // 构建一个完整副本：标题 + 表格，确保图片包含所有列
+    const title=document.createElement('div');
+    title.style.cssText='background:#fff;padding:16px 20px 12px;font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;color:#16233a;';
+    title.innerHTML=`<div style="font-size:18px;font-weight:800;margin-bottom:6px">ASIN 周度运营监控看板</div>
+      <div style="font-size:13px;color:#5b6b80">${s.groupName?`<b>${esc(s.groupName)}</b> · `:''}${list.length} 个产品 × ${weeks.length} 周 · ${esc(s.startDate)} ~ ${esc(s.endDate)} · 生成于 ${new Date().toLocaleString('zh-CN')}</div>`;
+    const tableClone=$('#tableScroll').cloneNode(true);
+    tableClone.style.cssText='overflow:visible;max-height:none;border-radius:0;padding:0 20px 16px;background:#fff;';
+    const tbl=tableClone.querySelector('table');
+    if(tbl){
+      tbl.style.width='max-content';
+      tbl.style.minWidth='0';
+      // 表头/首列的 sticky 会变成绝对定位导致错位，导出副本一律改回普通流
+      tbl.querySelectorAll('th,td').forEach(c=>{
+        c.style.position='static';
+        c.style.boxShadow='none';
+        if(c.style.top)c.style.top='auto';
+        if(c.style.left)c.style.left='auto';
+      });
+    }
+    // 产品图：<img> 走 Amazon CDN，跨域会导致图片画不出来；导出前移除，避免整表渲染失败
+    tableClone.querySelectorAll('img').forEach(im=>im.remove());
+    wrapper.appendChild(title);
+    wrapper.appendChild(tableClone);
+    // 等待布局/字体/样式应用完成
+    await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+    const node=tbl||wrapper;
+    const w=Math.ceil(Math.max(wrapper.scrollWidth,node.offsetWidth||0))+2;
+    const h=Math.ceil(Math.max(wrapper.scrollHeight,node.offsetHeight||0))+2;
+    const dataUrl=await htmlToImage.toPng(wrapper,{
+      backgroundColor:'#ffffff',pixelRatio:2,width:w,height:h,
+      style:{opacity:'1',left:'0',top:'0'},skipFonts:true,
+    });
+    const fname=`ASIN周度数据_${(s.groupName||s.name).replace(/[\\/:*?"<>|]/g,'_')}_${s.startDate}_${s.endDate}.png`;
+    const a=document.createElement('a');a.href=dataUrl;a.download=fname;
+    document.body.appendChild(a);a.click();a.remove();
+    wrapper.innerHTML='';wrapper.style.cssText='position:fixed;left:-9999px;top:0;visibility:hidden';
+  }catch(e){
+    console.error(e);
+    const wrapper=$('#imageExportWrapper');if(wrapper){wrapper.innerHTML='';}
+    alert('导出图片失败：'+(e.message||e.code||'未知错误'));
+  }finally{btn.textContent=old;btn.disabled=false}
+}
+function backup(){
+  const blob=new Blob([JSON.stringify(state,null,2)],{type:'application/json'});
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=`SIF看板备份_${todayStr()}.json`;a.click();URL.revokeObjectURL(a.href);
+}
+function restore(file){
+  const r=new FileReader();
+  r.onload=()=>{
+    try{
+      const j=JSON.parse(r.result);
+      if(!j||j.version!==1||!Array.isArray(j.sheets))throw new Error('不是有效的看板备份文件');
+      if(!confirm('恢复将覆盖当前所有监控组与历史记录，确定继续？'))return;
+      state=j;state.settings=state.settings||{};state.history=state.history||[];
+      migrateProductCache(state);pruneIncompleteWeeks();syncCachedProfiles();save();renderAll();defaultBanner();
+    }catch(e){alert('恢复失败：'+e.message)}
+  };
+  r.readAsText(file);
+}
+
+// ---------- wiring ----------
+function renderAll(){syncQueryFromSheet();renderHistory();renderProducts();renderMatrix();renderTable()}
+$('#asinInput').addEventListener('keydown',e=>{
+  if(e.key==='Enter'||e.key===','||e.key==='，'){e.preventDefault();addAsins($('#asinInput').value);$('#asinInput').value=''}
+});
+$('#asinInput').addEventListener('blur',()=>{if($('#asinInput').value.trim()){addAsins($('#asinInput').value);$('#asinInput').value=''}});
+$('#btnQuery').onclick=()=>runQuery(false);
+$('#btnForce').onclick=()=>runQuery(true);
+$('#btnPriceFix').onclick=()=>recalcCachedPrices();
+$('#btnClear').onclick=()=>{
+  pendingAsins=[];renderTagInput();$('#asinInput').value='';
+  $('#qstatus').textContent='输入已清除（看板数据未改动）';
+};
+$('#baseline').onchange=e=>{sheet().baseline=e.target.value;save();renderProducts();renderMatrix();renderTable()};
+document.querySelectorAll('#snapMode button').forEach(b=>b.onclick=()=>{
+  state.settings.snapMode=b.dataset.v;save();
+  document.querySelectorAll('#snapMode button').forEach(x=>x.classList.toggle('on',x===b));
+  renderProducts();renderMatrix();renderTable();
+});
+$('#btnBackup').onclick=backup;
+$('#btnRestore').onclick=()=>$('#fileRestore').click();
+$('#btnResetCache').onclick=()=>{
+  if(!confirm('确定要清空本页在浏览器里的所有本地缓存吗？\n这会删除所有监控组、历史记录和已缓存周数据，但不会影响 SIF 云端数据。'))return;
+  try{
+    localStorage.removeItem(KEY);
+    localStorage.removeItem('asin-portal-tab');
+    location.href='index.html?_reset='+Date.now();
+  }catch(e){alert('清空失败：'+(e.message||e));}
+};
+$('#fileRestore').onchange=e=>{if(e.target.files[0])restore(e.target.files[0]);e.target.value=''};
+$('#btnExcel').onclick=exportExcel;
+$('#btnImage').onclick=exportImage;
+$('#btnQuota').onclick=async()=>{
+  try{const j=await api('/sif/api/ping');const d=j.data||{};
+    alert(`取数方式：SIF 网页版（运营时光机）\n登录状态：${d.user?'已登录 · '+d.user:'已登录'}\n${d.vipExpire?'会员到期：'+d.vipExpire:'会员：按网页版套餐计费'}\n\n说明：改为 Chrome 会话读取网页版数据后，不再消耗 MCP 点数。`)}
+  catch(e){alert('连接检查失败：'+(e.message||e.code))}
+};
+async function checkConn(){
+  try{
+    const j=await api('/sif/api/health');
+    // 以服务端 error.code 为准：未登录时 chrome/login 均为 false，但真正原因是 NOT_LOGGED_IN
+    const ec=j.error&&j.error.code;
+    if(ec==='NOT_LOGGED_IN')throw Object.assign(new Error((j.error&&j.error.message)||'SIF 未登录'),{code:'NOT_LOGGED_IN'});
+    if(!j.chrome)throw Object.assign(new Error((j.error&&j.error.message)||'未连接 Chrome 调试端口'),{code:'CHROME_UNREACHABLE'});
+    if(!j.login)throw Object.assign(new Error((j.error&&j.error.message)||'SIF 未登录'),{code:'NOT_LOGGED_IN'});
+    $('#conn').className='conn ok';$('#conn').querySelector('span').textContent='Chrome 已连接 · SIF 网页版取数';
+  }catch(e){
+    const code=e.code||'';
+    if(code==='NOT_LOGGED_IN'){
+      $('#conn').className='conn bad';$('#conn').querySelector('span').textContent='SIF 未登录';
+      banner('error','需要登录 SIF',`服务器取数浏览器尚未登录 SIF。点击右上角<b>「登录 SIF」</b>按钮，用微信扫码即可恢复取数。<br>已保存的数据不会丢失。`);
+    }else{
+      $('#conn').className='conn bad';$('#conn').querySelector('span').textContent='取数服务未就绪';
+      banner('error','取数服务未就绪',`无法连接服务器取数代理：${esc(e.message||e.code||'')}。请联系管理员检查 <code>sif-chrome</code> 与 <code>asin-8787</code> 服务状态。已保存的数据不会丢失。`);
+    }
+  }
+}
+
+// ---------- SIF 自助扫码登录 ----------
+let loginPollTimer=null;
+function loginStatusText(txt,cls){const el=$('#loginStatus');el.textContent=txt;el.className='status '+(cls||'wait')}
+function loginQrPlaceholder(txt){$('#loginQrBox').innerHTML='<div class="ph">'+esc(txt)+'</div>'}
+function loginQrShow(){const t=Date.now();$('#loginQrBox').innerHTML='<img src="'+apiBase()+'/sif/api/login/qr.png?t='+t+'" alt="SIF 登录二维码">'}
+
+// 统一轮询：等二维码就绪 → 等脚本结束 → 验证登录。start() 由调用方负责，这里只观察。
+function beginLoginPoll(){
+  if(loginPollTimer)clearInterval(loginPollTimer);
+  let sawQr=false, checked=false;
+  loginPollTimer=setInterval(async()=>{
+    try{
+      const st=await api('/sif/api/login/status');
+      if(st.qrReady){sawQr=true;loginQrShow();loginStatusText('请用微信扫码，并在手机上确认','wait')}
+      else if(st.scanning){loginQrPlaceholder('二维码生成中…');loginStatusText('正在连接服务器浏览器…','wait')}
+      // 脚本结束（扫码成功、超时或取消）——验证一次登录态
+      if(sawQr && st.justFinished && !checked){
+        checked=true;
+        loginStatusText('扫码流程结束，正在验证登录…','wait');
+        let ok=false;
+        try{const h=await api('/sif/api/health');ok=!!(h.login&&h.chrome)}catch(_){}
+        clearInterval(loginPollTimer);loginPollTimer=null;
+        if(ok){
+          loginStatusText('登录成功，正在刷新…','ok');
+          $('#conn').className='conn ok';$('#conn').querySelector('span').textContent='Chrome 已连接 · SIF 网页版取数';
+          setTimeout(()=>{closeLogin();banner('live','已登录 SIF','登录成功，取数通道已恢复。现在可以点<b>查询</b>拉取最新数据。')},700);
+        }else{
+          loginStatusText('未检测到登录（可能超时或取消），请刷新二维码重试','err');
+        }
+      }
+    }catch(e){loginStatusText('状态检查失败：'+(e.message||e.code||''),'err')}
+  },1500);
+}
+async function beginLogin(){
+  $('#loginMask').classList.add('on');
+  loginQrPlaceholder('正在生成二维码…');
+  loginStatusText('正在启动扫码登录…','wait');
+  try{await api('/sif/api/login/start',{method:'POST'})}
+  catch(e){loginStatusText('启动失败：'+(e.message||e.code||'未知错误'),'err');return}
+  beginLoginPoll();
+}
+function closeLogin(){
+  $('#loginMask').classList.remove('on');
+  if(loginPollTimer){clearInterval(loginPollTimer);loginPollTimer=null}
+}
+$('#btnLogin').onclick=beginLogin;
+$('#btnLoginClose').onclick=async()=>{
+  try{await api('/sif/api/login/cancel',{method:'POST'})}catch(_){}
+  closeLogin();
+};
+$('#loginMask').onclick=(e)=>{if(e.target===$('#loginMask'))$('#btnLoginClose').click()};
+$('#btnLoginRefresh').onclick=async()=>{
+  loginQrPlaceholder('正在生成新二维码…');
+  loginStatusText('正在刷新二维码…','wait');
+  if(loginPollTimer){clearInterval(loginPollTimer);loginPollTimer=null}
+  try{
+    await api('/sif/api/login/cancel',{method:'POST'});
+    await api('/sif/api/login/start',{method:'POST'});
+    beginLoginPoll();
+  }catch(e){loginStatusText('刷新失败：'+(e.message||e.code||''),'err')}
+};
+
+// 自动补齐产品资料（图片/品牌）：只对从未成功查过的 ASIN 请求；失败记录 24h 内不再重试。
+let fillingProfiles=false;
+async function fillMissingProducts(){
+  if(fillingProfiles)return;
+  syncCachedProfiles();
+  const targets=[];
+  state.sheets.forEach(s=>{
+    const list=allAsins(s.data);if(!list.length)return;
+    s.products=s.products||{};
+    const missing=list.filter(a=>needsProfile(a));
+    if(missing.length)targets.push({sheet:s,missing});
+  });
+  if(!targets.length)return;
+  fillingProfiles=true;
+  try{
+    // 所有待查 ASIN 合并去重，一次请求（产品资料按 2 点/ASIN 计费）
+    const uniq=[...new Set(targets.flatMap(t=>t.missing))].slice(0,20);
+    const pj=await api('/sif/api/asin/profile',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({asins:uniq,country:targets[0].sheet.country||'US'})});
+    uniq.forEach(a=>{const pr=pj.products&&pj.products[a];setProfile(a,pr,!!pr)});
+    save();renderProducts();renderMatrix();renderTable();renderProdTabs($('#prodTabs'),allAsins(sheet().data),viewAsin(sheet().data));
+  }catch(e){
+    const uniq=[...new Set(targets.flatMap(t=>t.missing))].slice(0,20);
+    uniq.forEach(a=>setProfile(a,null,false));
+    save();console.warn('自动补齐产品资料失败，24h 内不再自动重试',e);
+  }
+  finally{fillingProfiles=false}
+}
+
+// ---------- init ----------
+document.querySelectorAll('#snapMode button').forEach(b=>b.classList.toggle('on',b.dataset.v===(state.settings.snapMode||'weekly')));
+renderAll();defaultBanner();checkConn();
+// 有真实数据后自动补齐产品图片/品牌（不阻塞首屏）
+setTimeout(fillMissingProducts,400);
+</script>
+</body>
+</html>

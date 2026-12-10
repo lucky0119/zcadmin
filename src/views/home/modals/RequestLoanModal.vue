@@ -1,7 +1,19 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { useWorkspace } from '../useWorkspace'
+import { LOAN_TERM_DAYS, dateAfterDays } from '../helpers'
 
 const ws = useWorkspace()
+
+const selectedTerm = computed(() => {
+  if (!ws.requestDraft.dueDate) return undefined
+  const days = LOAN_TERM_DAYS.find((term) => ws.requestDraft.dueDate === dateAfterDays(ws.today, term))
+  return days
+})
+
+function applyTerm(days: number) {
+  ws.requestDraft.dueDate = dateAfterDays(ws.today, days)
+}
 </script>
 
 <template>
@@ -22,6 +34,13 @@ const ws = useWorkspace()
           :maxlength="30"
           placeholder="请输入领用人姓名"
       /></a-form-item>
+      <a-form-item label="借用时长">
+        <a-radio-group :value="selectedTerm" @change="(e: any) => applyTerm(Number(e.target.value))">
+          <a-radio-button v-for="term in LOAN_TERM_DAYS" :key="term" :value="term"
+            >{{ term }} 天</a-radio-button
+          >
+        </a-radio-group>
+      </a-form-item>
       <a-form-item label="预计归还时间" required
         ><a-input v-model:value="ws.requestDraft.dueDate" type="date"
       /></a-form-item>

@@ -305,6 +305,12 @@ async function handleLoanRequests(request, response, session, canManage) {
       id: `${Date.now()}-${randomBytes(4).toString('hex')}`,
       assetId: asset.id,
       assetName: asset.name,
+      // 审批表格展示用快照：资产后续变更不影响历史申请记录
+      serialNumber: typeof asset.serialNumber === 'string' ? asset.serialNumber : '',
+      brandModel: typeof asset.brandModel === 'string' && asset.brandModel.trim()
+        ? asset.brandModel.trim()
+        : [asset.brand, asset.model].filter((item) => typeof item === 'string' && item.trim()).join(' '),
+      cpu: typeof asset.cpu === 'string' ? asset.cpu : '',
       borrower,
       dueDate: body.dueDate,
       requestedBy: session?.username || '',

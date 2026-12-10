@@ -9,9 +9,9 @@ import {
   cpuPerformanceOf,
 } from '../../../services/cpuDisplay'
 
-const props = defineProps<{ asset: Asset }>()
+const props = defineProps<{ asset?: Asset; cpu?: string }>()
 
-const rawCpu = computed(() => String(props.asset.cpu ?? '').trim())
+const rawCpu = computed(() => String(props.cpu ?? props.asset?.cpu ?? '').trim())
 const hasCpuInput = computed(() => Boolean(rawCpu.value) && rawCpu.value !== '—')
 const performance = computed(() => cpuPerformanceOf(rawCpu.value))
 const accent = computed(() =>

@@ -1,0 +1,897 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>利润测算看板 · 多类目测算中心</title>
+<style>
+:root{
+  --accent:#d97706; --accent-soft:#fff7e8;
+  --navy:#1e3a5f; --ink:#16233a; --muted:#6b7c93;
+  --line:#dfe6ee; --soft:#f6f8fb; --bg:#eef2f7;
+  --good:#0e9f6e; --bad:#e02424;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{font:13px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif;color:var(--ink);background:var(--bg);display:flex;flex-direction:column;overflow:hidden}
+.topbar{flex:0 0 auto;background:#fff;border-bottom:1px solid var(--line);padding:8px 18px 0;box-shadow:0 1px 3px rgba(30,58,95,.04);z-index:2}
+.topline{display:flex;align-items:center;gap:16px;padding-bottom:8px}
+.brand{display:flex;align-items:center;gap:11px;flex:0 0 auto}
+.logo{width:34px;height:34px;border-radius:9px;background:linear-gradient(135deg,var(--navy),#2c5282);color:#fff;display:flex;align-items:center;justify-content:center;font:700 11px/1 var(--mono)}
+.brand h1{font-size:15px;margin:0;font-weight:650;color:var(--navy)}
+.brand p{margin:1px 0 0;font-size:11px;color:var(--muted)}
+.actions{display:flex;gap:8px;margin-left:auto;flex:0 0 auto;align-items:center}
+.btn{padding:7px 12px;border:1px solid var(--line);border-radius:7px;background:#fff;color:var(--navy);cursor:pointer;font-size:12px;transition:.15s}
+.btn:hover{border-color:var(--accent);color:var(--accent)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn.primary:hover{background:#c26d05;color:#fff}
+.btn.danger:hover{border-color:var(--bad);color:var(--bad)}
+.mode{display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--muted)}
+.mode select{padding:5px 7px;border:1px solid var(--line);border-radius:6px;font-size:11.5px;color:var(--navy);background:#fff}
+.tabsbar{display:flex;gap:5px;align-items:center;overflow-x:auto}
+.tab{display:flex;align-items:center;gap:7px;padding:8px 12px;border:1px solid transparent;border-bottom:none;border-radius:8px 8px 0 0;background:transparent;color:var(--muted);cursor:pointer;font-size:12.5px;transition:.15s;white-space:nowrap}
+.tab:hover{background:var(--soft);color:var(--navy)}
+.tab.on{background:var(--accent-soft);border-color:#f3d9a8;color:var(--navy);font-weight:650}
+.tab .ico{width:17px;height:17px;border-radius:5px;background:var(--soft);display:flex;align-items:center;justify-content:center;font-size:10px}
+.tab.on .ico{background:var(--accent);color:#fff}
+.tab .cnt{font:10px var(--mono);color:#93a1b3;background:#fff;border:1px solid var(--line);border-radius:8px;padding:0 5px}
+.tab .close{width:15px;height:15px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:10px;color:#93a1b3;visibility:hidden}
+.tab:hover .close{visibility:visible}
+.tab .close:hover{background:var(--bad);color:#fff}
+.tab.addtab{color:var(--muted);border:1px dashed var(--line);border-radius:8px}
+.stage{flex:1;overflow:auto;padding:16px 18px 26px}
+.kpis{display:grid;grid-template-columns:repeat(6,1fr);gap:10px;margin-bottom:14px}
+.kpi{background:#fff;border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+.kpi .t{font-size:11px;color:var(--muted);margin-bottom:5px}
+.kpi .v{font-size:20px;font-weight:700;color:var(--navy);font-family:var(--mono)}
+.kpi .v.good{color:var(--good)} .kpi .v.bad{color:var(--bad)}
+.kpi .s{font-size:10.5px;color:var(--muted);margin-top:3px}
+section{background:#fff;border:1px solid var(--line);border-radius:10px;margin-bottom:14px;overflow:hidden}
+section > h2{margin:0;padding:11px 16px;font-size:13px;color:var(--navy);border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px}
+section > h2 .hint{font-weight:400;font-size:11px;color:var(--muted)}
+table{width:100%;border-collapse:collapse;font-size:12px}
+th{background:var(--navy);color:#fff;padding:7px 9px;text-align:right;font-weight:600;white-space:nowrap;position:sticky;top:0}
+th:first-child{text-align:left}
+td{padding:6px 9px;border-top:1px solid var(--line);text-align:right;font-family:var(--mono);white-space:nowrap}
+td:first-child{text-align:left;font-family:inherit}
+tr.catRow{background:var(--soft);font-weight:650}
+tr.catRow td{color:var(--navy);border-top:1px solid #cdd8e4}
+tr.tierRow td:first-child{padding-left:26px;color:var(--muted)}
+tr.totalRow td{background:var(--navy);color:#fff;font-weight:700;border-top:1px solid var(--navy)}
+.num.neg{color:var(--bad)} .num.pos{color:var(--good)}
+tr.totalRow .num.neg{color:#ffb3b3} tr.totalRow .num.pos{color:#9fe8c8}
+.blank{color:#b9c4d2}
+.detail input{width:86px;border:1px solid transparent;border-radius:5px;background:transparent;padding:4px 6px;font:12px var(--mono);text-align:right;color:var(--ink)}
+.detail input:hover{border-color:var(--line);background:var(--soft)}
+.detail input:focus{outline:none;border-color:var(--accent);background:#fff}
+.detail input.empty{background:var(--accent-soft)}
+.detail td{text-align:center}
+.imgCell{padding:3px 6px !important}
+.imgCell img{width:44px;height:44px;object-fit:contain;border:1px solid var(--line);border-radius:4px;background:#fff;display:block;margin:0 auto}
+.imgPh{display:inline-block;width:44px;height:44px;line-height:44px;color:#b9c4d2;font-size:11px;border:1px dashed var(--line);border-radius:4px;font-family:var(--sans,var(--ink));text-align:center}
+.detail td:first-child{text-align:left}
+.detail .tag{display:inline-block;padding:1px 7px;border-radius:9px;font-size:10.5px;background:var(--soft);color:var(--muted)}
+.detail .tag.head{background:var(--accent-soft);color:var(--accent)}
+.charts{display:grid;grid-template-columns:1fr 1fr;gap:14px;padding:14px}
+.chartBox{border:1px solid var(--line);border-radius:9px;padding:10px}
+.chartBox h3{margin:0 0 8px;font-size:12px;color:var(--navy)}
+canvas{width:100%;height:220px;display:block}
+.emptyHint{padding:40px;text-align:center;color:var(--muted)}
+.emptyHint .big{font-size:15px;color:var(--navy);margin-bottom:8px}
+.dialog{position:fixed;inset:0;background:rgba(22,35,58,.42);display:none;align-items:center;justify-content:center;z-index:10}
+.dialog.on{display:flex}
+.dialog .box{background:#fff;border-radius:12px;padding:18px;width:560px;max-width:92vw;max-height:86vh;overflow:auto}
+.dialog h3{margin:0 0 10px;color:var(--navy);font-size:14px}
+.dialog textarea{width:100%;height:180px;border:1px solid var(--line);border-radius:8px;padding:10px;font:12px var(--mono);resize:vertical}
+.dialog input[type=text]{width:100%;border:1px solid var(--line);border-radius:8px;padding:9px 12px;font-size:13px;margin-bottom:10px}
+.dialog .row{display:flex;gap:8px;justify-content:flex-end;margin-top:12px}
+.dialog p.tip{font-size:11.5px;color:var(--muted);margin:0 0 8px}
+.statusbar{flex:0 0 auto;height:28px;background:#fff;border-top:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;padding:0 18px;font-size:11px;color:var(--muted)}
+.statusbar b{color:var(--navy);font-weight:600}
+.dot{display:inline-block;width:6px;height:6px;border-radius:50%;background:#10b981;margin-right:5px}
+.toast{position:fixed;left:50%;bottom:44px;transform:translateX(-50%);background:var(--navy);color:#fff;padding:8px 16px;border-radius:8px;font-size:12px;opacity:0;transition:.25s;pointer-events:none;z-index:20}
+.toast.on{opacity:1}
+@media(max-width:1100px){.kpis{grid-template-columns:repeat(3,1fr)}.charts{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="topline">
+    <div class="brand">
+      <div class="logo">P&L</div>
+      <div><h1>利润测算看板</h1><p id="brandSub">多类目测算中心</p></div>
+    </div>
+    <div class="mode">
+      加权口径：
+      <select id="modeSel">
+        <option value="exclude">排除缺数据行（推荐）</option>
+        <option value="zero">缺数据按 0 计</option>
+      </select>
+    </div>
+    <div class="actions">
+      <button class="btn primary" id="btnImport">⬆ 导入数据</button>
+      <button class="btn" id="btnSif" title="自动拉取当前页面缺失的 ASOAS（SIF 反查流量词·最近30天·广告流量占比）。售价为手动导入字段，不在拉取范围。">⚡ 拉取ASOAS</button>
+      <button class="btn" id="btnClean" title="比率类字段（ASOAS/毛利率/转化率/退货率/仓储/促销）不能超过100%，一键清除当前页面超范围的无效值">🧹 清除无效值</button>
+      <button class="btn" id="btnPaste">📋 粘贴数据</button>
+      <button class="btn" id="btnExport">⬇ 导出 CSV</button>
+      <button class="btn" id="btnTemplate">⬇ 导出模板</button>
+      <button class="btn" id="btnRename">✎ 重命名</button>
+      <button class="btn danger" id="btnClear">↺ 清空本页</button>
+    </div>
+  </div>
+  <nav class="tabsbar" id="tabsbar"></nav>
+</header>
+<main class="stage" id="stage"></main>
+<footer class="statusbar">
+  <span><span class="dot"></span>所有页面的数据都缓存于浏览器本地（localStorage），各页互不影响<b id="cacheInfo"></b></span>
+  <span>公式：ACOS=CPC÷(转化率×售价) · 广告费比=ACOS×ASOAS · 净利率=毛利率−广告费比−退货率−仓储占比−促销占比</span>
+</footer>
+<input type="file" id="fileInput" accept=".csv,.xlsx,.xls" style="display:none">
+<div class="dialog" id="newPageDialog">
+  <div class="box">
+    <h3>新增测算页面</h3>
+    <p class="tip">每个页面的数据完全独立：单独导入、单独缓存、互不覆盖。页面名建议用类目名，如「水槽抽拉置物架」。</p>
+    <input type="text" id="newPageName" placeholder="页面名称，例如：不锈钢沥水架">
+    <p class="tip">初始内容：</p>
+    <div class="row" style="justify-content:flex-start;gap:8px;margin-top:0">
+      <button class="btn" id="newPageBlank">空白页面（导入数据后生成）</button>
+      <button class="btn" id="newPageCopy">复制当前页面数据</button>
+    </div>
+    <div class="row">
+      <button class="btn" id="newPageCancel">关闭</button>
+    </div>
+  </div>
+</div>
+<div class="dialog" id="pasteDialog">
+  <div class="box">
+    <h3>粘贴数据到「<span id="pastePageName"></span>」</h3>
+    <p class="tip">支持带表头或纯数据。Excel 请使用「数据导出模板」页填报 11 列：ASIN / 产品类型 / 产品销量分类 / 售价 / 成交价毛利率 / 转化率 / 月销量 / 退货率 / cpc / 仓储占比 / 促销占比；ASOAS 不在导入范围，由 SIF 自动拉取回填。按 ASIN 匹配更新，新 ASIN 自动追加，只影响当前页面。<b>售价可单独批量更新</b>，不会覆盖 ASOAS 等已有数据。</p>
+    <textarea id="pasteArea" placeholder="B0XXXXXX	L型水槽置物架	头部	0.20	42.08	13.76%	7.94%	8864	5.12%	0.55	2%	1%"></textarea>
+    <div class="row">
+      <button class="btn" id="pasteCancel">取消</button>
+      <button class="btn primary" id="pasteOk">导入</button>
+    </div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+<script>
+/* 初始模板：厨房收纳产品线 46 ASIN（仅用于第一个默认页面） */
+var SEED = [{"asin":"B0CHNL1JYB","cat":"L型水槽置物架","tier":"头部","asoas":0.2,"price":39.08,"gml":0.1376,"cvr":0.0794,"vol":8864,"ret":0.0512,"cpc":0.55,"wh":0.02,"promo":0.01},{"asin":"B0DDKSX2CW","cat":"L型水槽置物架","tier":"头部","asoas":0.19,"price":26.99,"gml":0.1091,"cvr":0.0908,"vol":7250,"ret":0.0179,"cpc":0.55,"wh":0.02,"promo":0.01},{"asin":"B0CFQFMC4F","cat":"L型水槽置物架","tier":"头部","asoas":0.37,"price":41.79,"gml":0.3635,"cvr":0.0651,"vol":5986,"ret":0.0708,"cpc":0.55,"wh":0.02,"promo":0.01},{"asin":"B0D176VGXZ","cat":"L型水槽置物架","tier":"头部","asoas":0.4,"price":40.8,"gml":0.1756,"cvr":0.0572,"vol":4531,"ret":0.0686,"cpc":0.55,"wh":0.02,"promo":0.01},{"asin":"B0B6TK767D","cat":"L型水槽置物架","tier":"腰部","asoas":0.61,"price":23.1,"gml":0.2403,"cvr":0.0481,"vol":2778,"ret":0.0683,"cpc":0.55,"wh":0.02,"promo":0.01},{"asin":"B0D16YB4K6","cat":"L型水槽置物架","tier":"腰部","asoas":0.15,"price":39.08,"gml":0.1376,"cvr":0.1301,"vol":2744,"ret":0.0703,"cpc":0.55,"wh":0.02,"promo":0.01},{"asin":"B0C5DBMYZF","cat":"L型水槽置物架","tier":"腰部","asoas":0.37,"price":41.79,"gml":0.3635,"cvr":0.0896,"vol":2186,"ret":0.0738,"cpc":0.55,"wh":0.02,"promo":0.01},{"asin":"B0CFQDSSYB","cat":"L型水槽置物架","tier":"腰部","asoas":0.6,"price":28.49,"gml":0.3519,"cvr":0.0334,"vol":1822,"ret":0.0952,"cpc":0.55,"wh":0.02,"promo":0.01},{"asin":"B0D29BY9W7","cat":"L型水槽置物架","tier":"腰部","asoas":0.87,"price":29.99,"gml":0.2016,"cvr":0.0776,"vol":1811,"ret":0.081,"cpc":0.55,"wh":0.02,"promo":0.01},{"asin":"B0D16VD6GT","cat":"L型水槽置物架","tier":"腰部","asoas":0.37,"price":39.99,"gml":0.2666,"cvr":0.0594,"vol":1242,"ret":0.0594,"cpc":0.55,"wh":0.02,"promo":0.01},{"asin":"B0FJ81MWQD","cat":"L型水槽置物架","tier":"尾部","asoas":0.83,"price":32.99,"gml":0.2587,"cvr":0.0714,"vol":801,"ret":0.1239,"cpc":0.55,"wh":0.02,"promo":0.01},{"asin":"B0CHNMJ8BW","cat":"L型水槽置物架","tier":"尾部","asoas":0,"price":28.49,"gml":0.1892,"cvr":0.096,"vol":711,"ret":0.069,"cpc":0.55,"wh":0.02,"promo":0.01},{"asin":"B0DZXDL2QF","cat":"L型水槽置物架","tier":"尾部","asoas":0,"price":41.64,"gml":0.1802,"cvr":0.0671,"vol":591,"ret":0.0892,"cpc":0.55,"wh":0.02,"promo":0.01},{"asin":"B0D9GRVB4G","cat":"L型水槽置物架","tier":"尾部","asoas":0.97,"price":43.99,"gml":0.3868,"cvr":0.0597,"vol":536,"ret":0.0961,"cpc":0.55,"wh":0.02,"promo":0.01},{"asin":"B0CRP4H8XV","cat":"L型水槽置物架","tier":"尾部","asoas":0,"price":39.99,"gml":0.1517,"cvr":0.0772,"vol":545,"ret":0.0991,"cpc":0.55,"wh":0.02,"promo":0.01},{"asin":"B0D9GQDR87","cat":"L型水槽置物架","tier":"尾部","asoas":0.58,"price":29.44,"gml":0.3673,"cvr":0.0531,"vol":446,"ret":0.1238,"cpc":0.55,"wh":0.02,"promo":0.01},{"asin":"B0D29BDVNW","cat":"L型水槽置物架","tier":"尾部","asoas":0.95,"price":42.99,"gml":0.245,"cvr":0.0484,"vol":354,"ret":0.042,"cpc":0.55,"wh":0.02,"promo":0.01},{"asin":"B0D16XJTLQ","cat":"L型水槽置物架","tier":"尾部","asoas":0,"price":29.74,"gml":0.2162,"cvr":0.0981,"vol":304,"ret":0.124,"cpc":0.55,"wh":0.02,"promo":0.01},{"asin":"B0BMF7RF1B","cat":"L型水槽置物架","tier":"尾部","asoas":0.05,"price":23.99,"gml":0.1995,"cvr":0.0645,"vol":300,"ret":0.1096,"cpc":0.55,"wh":0.02,"promo":0.01},{"asin":"B0DNTQ2YNT","cat":"黑色推拉置物架","tier":"头部","asoas":0,"price":15.98,"gml":0.1035,"cvr":0.0668,"vol":14707,"ret":0.0429,"cpc":0.55,"wh":0.02,"promo":0.01},{"asin":"B0CBDF4SMK","cat":"黑色推拉置物架","tier":"头部","asoas":0.05,"price":18.99,"gml":0.0652,"cvr":0.0735,"vol":12437,"ret":0.0172,"cpc":0.55,"wh":0.02,"promo":0.01},{"asin":"B0B3JJYJSS","cat":"黑色推拉置物架","tier":"头部","asoas":0.07,"price":29.98,"gml":0.3355,"cvr":0.0622,"vol":9638,"ret":0.0506,"cpc":0.55,"wh":0.02,"promo":0.01},{"asin":"B0CRRDDX59","cat":"黑色推拉置物架","tier":"头部","asoas":0,"price":17.99,"gml":0.0027,"cvr":0.069,"vol":4022,"ret":0.0097,"cpc":0.55,"wh":0.02,"promo":0.01},{"asin":"B0FH7774VK","cat":"黑色推拉置物架","tier":"头部","asoas":null,"price":15.58,"gml":0.0705,"cvr":0.0873,"vol":3899,"ret":0.061,"cpc":0.55,"wh":0.02,"promo":0.01},{"asin":"B0DHCF5Q4G","cat":"黑色推拉置物架","tier":"头部","asoas":null,"price":23.79,"gml":0.1059,"cvr":0.073,"vol":3720,"ret":0.0189,"cpc":0.55,"wh":0.02,"promo":0.01},{"asin":"B0BHMYH8GR","cat":"黑色推拉置物架","tier":"腰部","asoas":null,"price":13.99,"gml":0.0898,"cvr":0.0861,"vol":2331,"ret":0.0183,"cpc":0.55,"wh":0.02,"promo":0.01},{"asin":"B0F6MSBLYY","cat":"黑色推拉置物架","tier":"腰部","asoas":null,"price":17.99,"gml":0.0151,"cvr":0.099,"vol":1351,"ret":0.0328,"cpc":0.55,"wh":0.02,"promo":0.01},{"asin":"B0F8NGPH76","cat":"调料抽拉置物架","tier":"头部","asoas":null,"price":36.98,"gml":0.4303,"cvr":0.0842,"vol":5368,"ret":0.0667,"cpc":0.55,"wh":0.02,"promo":0.01},{"asin":"B07NDZWMXF","cat":"调料抽拉置物架","tier":"头部","asoas":null,"price":39.99,"gml":0.3804,"cvr":0.0959,"vol":3825,"ret":0.0365,"cpc":0.55,"wh":0.02,"promo":0.01},{"asin":"B0CSFM5X73","cat":"调料抽拉置物架","tier":"腰部","asoas":null,"price":25.49,"gml":0.3185,"cvr":0.0639,"vol":1173,"ret":0.0453,"cpc":0.55,"wh":0.02,"promo":0.01},{"asin":"B0BZNPDHR9","cat":"透明推拉置物架","tier":"头部","asoas":0.07,"price":29.99,"gml":0.162,"cvr":0.0436,"vol":12780,"ret":0.0485,"cpc":0.55,"wh":0.02,"promo":0.01},{"asin":"B0BNQ56MH5","cat":"透明推拉置物架","tier":"头部","asoas":null,"price":25.99,"gml":0.1777,"cvr":0.0624,"vol":12552,"ret":0.0601,"cpc":0.55,"wh":0.02,"promo":0.01},{"asin":"B0BZCMRNB9","cat":"透明推拉置物架","tier":"头部","asoas":null,"price":21.99,"gml":0.18,"cvr":0.0568,"vol":4259,"ret":0.0713,"cpc":0.55,"wh":0.02,"promo":0.01},{"asin":"B0BK87BZS8","cat":"透明推拉置物架","tier":"头部","asoas":null,"price":26.99,"gml":0.2425,"cvr":0.0603,"vol":3963,"ret":0.0739,"cpc":0.55,"wh":0.02,"promo":0.01},{"asin":"B0CJ4XLZXG","cat":"透明推拉置物架","tier":"腰部","asoas":null,"price":25.99,"gml":0.3017,"cvr":0.0517,"vol":1741,"ret":0.1048,"cpc":0.55,"wh":0.02,"promo":0.01},{"asin":"B0CDZTJ1PW","cat":"透明推拉置物架","tier":"腰部","asoas":null,"price":25.49,"gml":0.1581,"cvr":0.0612,"vol":1397,"ret":0.0873,"cpc":0.55,"wh":0.02,"promo":0.01},{"asin":"B0CN3CPSHG","cat":"透明推拉置物架","tier":"腰部","asoas":null,"price":39.99,"gml":0.246,"cvr":0.0447,"vol":1184,"ret":0.0478,"cpc":0.55,"wh":0.02,"promo":0.01},{"asin":"B0FCF1QTQK","cat":"透明推拉置物架","tier":"尾部","asoas":null,"price":29.99,"gml":0.0808,"cvr":0.0363,"vol":753,"ret":0.0324,"cpc":0.55,"wh":0.02,"promo":0.01},{"asin":"B0C9H8QK29","cat":"透明推拉置物架","tier":"尾部","asoas":null,"price":21.99,"gml":0.1886,"cvr":0.0595,"vol":683,"ret":0.0479,"cpc":0.55,"wh":0.02,"promo":0.01},{"asin":"B0DM4BLLFF","cat":"透明推拉置物架","tier":"尾部","asoas":null,"price":49.99,"gml":0.3973,"cvr":0.0922,"vol":336,"ret":0.1051,"cpc":0.55,"wh":0.02,"promo":0.01},{"asin":"B09NQV4V27","cat":"中号水槽置物架","tier":"腰部","asoas":null,"price":23.97,"gml":0.3095,"cvr":0.0525,"vol":2033,"ret":0.053,"cpc":0.55,"wh":0.02,"promo":0.01},{"asin":"B0B6H2354G","cat":"中号水槽置物架","tier":"腰部","asoas":null,"price":23.97,"gml":0.3095,"cvr":0.0797,"vol":1710,"ret":0.0451,"cpc":0.55,"wh":0.02,"promo":0.01},{"asin":"B06Y2FS8FK","cat":"中号水槽置物架","tier":"腰部","asoas":null,"price":31.31,"gml":0.2087,"cvr":0.0631,"vol":1348,"ret":0.07,"cpc":0.55,"wh":0.02,"promo":0.01},{"asin":"B0BJNMQQH8","cat":"中号水槽置物架","tier":"腰部","asoas":null,"price":23.97,"gml":0.3095,"cvr":0.095,"vol":897,"ret":0.0787,"cpc":0.55,"wh":0.02,"promo":0.01},{"asin":"B0B6H1RB7C","cat":"中号水槽置物架","tier":"尾部","asoas":null,"price":23.97,"gml":0.3095,"cvr":0.1149,"vol":778,"ret":0.0657,"cpc":0.55,"wh":0.02,"promo":0.01},{"asin":"B00GZUFYDM","cat":"中号水槽置物架","tier":"尾部","asoas":null,"price":23.97,"gml":0.3095,"cvr":0.1243,"vol":300,"ret":0.0623,"cpc":0.55,"wh":0.02,"promo":0.01}];
+var LS_KEY = 'profit-dashboard-data-v2';
+var LS_LEGACY = 'profit-dashboard-data-v1';
+var LS_MODE = 'profit-dashboard-mode';
+var LS_DATA_VERSION = 'profit-dashboard-data-version';
+var DATA_VERSION = '2026-12-07-excel46';
+var state = { pages: [], activeId: null, mode: 'exclude' };
+var uidSeq = Date.now();
+
+/* ---------- 数据加载与缓存 ---------- */
+function load(){
+  try{
+    var raw = localStorage.getItem(LS_KEY);
+    if (raw){
+      var d = JSON.parse(raw);
+      if (d && d.pages && d.pages.length){
+        state.pages = d.pages; state.activeId = d.activeId;
+      }
+    }
+  }catch(e){}
+  if (!state.pages.length){
+    // 迁移旧版单页数据（含你已导入的水槽抽拉数据）
+    var legacy = null;
+    try{ legacy = JSON.parse(localStorage.getItem(LS_LEGACY) || 'null'); }catch(e){}
+    state.pages = [{ id: 'p' + (uidSeq++), name: '厨房收纳产品线', rows: (legacy && legacy.length) ? legacy : JSON.parse(JSON.stringify(SEED)) }];
+    state.activeId = state.pages[0].id;
+  }
+  if (!active()) state.activeId = state.pages[0].id;
+  // 一次性把新版 Excel 数据合并到默认页面；保留已有 ASOAS 与用户新增行
+  try {
+    if (localStorage.getItem(LS_DATA_VERSION) !== DATA_VERSION) {
+      var seedPage = state.pages.filter(function(p){ return p.name === '厨房收纳产品线'; })[0];
+      if (seedPage) {
+        var idx = {};
+        seedPage.rows.forEach(function(r, i){ idx[r.asin] = i; });
+        SEED.forEach(function(u){
+          if (idx[u.asin] !== undefined) {
+            var old = seedPage.rows[idx[u.asin]];
+            for (var k in u) if (k !== 'asoas' && u[k] !== null) old[k] = u[k];
+          } else {
+            idx[u.asin] = seedPage.rows.length;
+            seedPage.rows.push(Object.assign({}, u, {asoas:null}));
+          }
+        });
+        localStorage.setItem(LS_DATA_VERSION, DATA_VERSION);
+        save();
+      }
+    }
+  } catch(e) {}
+  var m = localStorage.getItem(LS_MODE);
+  state.mode = (m === 'zero') ? 'zero' : 'exclude';
+  document.getElementById('modeSel').value = state.mode;
+}
+function active(){
+  for (var i = 0; i < state.pages.length; i++) if (state.pages[i].id === state.activeId) return state.pages[i];
+  return null;
+}
+var saveTimer = null;
+function save(){
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(function(){
+    try{
+      localStorage.setItem(LS_KEY, JSON.stringify({ pages: state.pages, activeId: state.activeId }));
+      localStorage.setItem(LS_MODE, state.mode);
+      document.getElementById('cacheInfo').textContent = ' · 已保存 ' + new Date().toLocaleTimeString('zh-CN') + '（' + state.pages.length + ' 个页面）';
+    }catch(e){ toast('缓存失败：' + e.message); }
+  }, 300);
+}
+
+/* ---------- 指标计算 ---------- */
+function rate(v){ return (v === null || v === undefined || v === '') ? null : +v; }
+function calcRow(r){
+  var price = rate(r.price), cvr = rate(r.cvr), cpc = rate(r.cpc), asoas = rate(r.asoas);
+  var gml = rate(r.gml), ret = rate(r.ret), wh = rate(r.wh), promo = rate(r.promo);
+  var acos = (cpc !== null && cvr && price) ? cpc / (cvr * price) : null;
+  var ad = (acos !== null && asoas !== null) ? acos * asoas : null;
+  var net = (gml !== null && ad !== null && ret !== null && wh !== null && promo !== null) ? gml - ad - ret - wh - promo : null;
+  return { acos: acos, ad: ad, net: net };
+}
+function wavg(rows, key, mode){
+  var num = 0, den = 0, n = 0;
+  for (var i = 0; i < rows.length; i++){
+    var v = rate(rows[i][key]);
+    var vol = rate(rows[i].vol) || 0;
+    if (mode === 'zero'){ num += (v || 0) * vol; den += vol; if (v !== null) n++; }
+    else if (v !== null){ num += v * vol; den += vol; n++; }
+  }
+  return den ? { v: num / den, n: n } : null;
+}
+function groupSum(rows, key){
+  var s = 0;
+  for (var i = 0; i < rows.length; i++) s += (rate(rows[i][key]) || 0);
+  return s;
+}
+function sumGroup(rows, mode){
+  var g = function(k){ return wavg(rows, k, mode); };
+  var price = g('price'), cvr = g('cvr'), cpc = g('cpc'), asoas = g('asoas');
+  var gml = g('gml'), ret = g('ret'), wh = g('wh'), promo = g('promo');
+  var acos = (price && cvr && cpc) ? cpc.v / (price.v * cvr.v) : null;
+  var ad = (acos !== null && asoas) ? acos * asoas.v : null;
+  var net = (gml && ad !== null && ret && wh && promo) ? gml.v - ad - ret.v - wh.v - promo.v : null;
+  var filledAsoas = 0, filledPrice = 0;
+  for (var i = 0; i < rows.length; i++){
+    if (rate(rows[i].asoas) !== null) filledAsoas++;
+    if (rate(rows[i].price) !== null) filledPrice++;
+  }
+  return { vol: groupSum(rows,'vol'), count: rows.length,
+    price: price, gml: gml, cvr: cvr, asoas: asoas, ret: ret, cpc: cpc, wh: wh, promo: promo,
+    acos: acos, ad: ad, net: net, filledAsoas: filledAsoas, filledPrice: filledPrice };
+}
+function cats(rows){
+  var out = [], seen = {};
+  for (var i = 0; i < rows.length; i++){
+    var c = rows[i].cat || '未分类';
+    if (!seen[c]){ seen[c] = true; out.push(c); }
+  }
+  return out;
+}
+function tiers(){ return ['头部','腰部','尾部']; }
+
+/* ---------- 渲染 ---------- */
+function fmt(v, dp, pct, money, colorFlag){
+  if (v === null || v === undefined || isNaN(v)) return '<span class="blank">—</span>';
+  var cls = 'num';
+  if (colorFlag && v < 0) cls += ' neg';
+  var txt;
+  if (pct) txt = (v * 100).toFixed(dp === undefined ? 2 : dp) + '%';
+  else if (money) txt = '$' + v.toFixed(dp === undefined ? 2 : dp);
+  else txt = v.toLocaleString('zh-CN', {maximumFractionDigits: dp === undefined ? 2 : dp});
+  return '<span class="' + cls + '">' + txt + '</span>';
+}
+function esc(s){ return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+function renderTabs(){
+  var bar = document.getElementById('tabsbar');
+  var h = '';
+  for (var i = 0; i < state.pages.length; i++){
+    var p = state.pages[i];
+    var on = p.id === state.activeId;
+    h += '<div class="tab ' + (on ? 'on' : '') + '" data-id="' + p.id + '" title="双击重命名">'
+      + '<span class="ico">' + (on ? '▦' : '▢') + '</span><span>' + esc(p.name) + '</span>'
+      + '<span class="cnt">' + p.rows.length + '</span>'
+      + '<span class="close" data-close="' + p.id + '" title="删除该页面">×</span></div>';
+  }
+  h += '<button class="tab addtab" id="addTabBtn" title="新增测算页面">＋ 新增测算页面</button>';
+  bar.innerHTML = h;
+  var tabs = bar.querySelectorAll('.tab[data-id]');
+  for (var j = 0; j < tabs.length; j++){
+    (function(el){
+      el.addEventListener('click', function(e){
+        if (e.target.dataset.close) return;
+        state.activeId = el.dataset.id; save(); renderAll();
+      });
+      el.addEventListener('dblclick', function(){ renamePage(el.dataset.id); });
+    })(tabs[j]);
+  }
+  var closes = bar.querySelectorAll('.close');
+  for (var k = 0; k < closes.length; k++){
+    closes[k].addEventListener('click', function(e){
+      e.stopPropagation();
+      deletePage(e.target.dataset.close);
+    });
+  }
+  document.getElementById('addTabBtn').addEventListener('click', function(){
+    document.getElementById('newPageDialog').classList.add('on');
+    document.getElementById('newPageName').focus();
+  });
+}
+function renderKPI(rows, pageName){
+  var s = sumGroup(rows, state.mode);
+  var neg = 0;
+  for (var i = 0; i < rows.length; i++){
+    var c = calcRow(rows[i]);
+    if (c.net !== null && c.net < 0) neg++;
+  }
+  var cards = [
+    {t:'总月销量', v: s.vol.toLocaleString(), s: rows.length + ' ASIN', cls:''},
+    {t:'加权平均售价', v: s.price ? '$' + s.price.v.toFixed(2) : '—', s:'销量占比加权', cls:''},
+    {t:'加权毛利率', v: s.gml ? (s.gml.v*100).toFixed(2) + '%' : '—', s:'销量占比加权', cls:''},
+    {t:'加权净利率（重算）', v: s.net !== null ? (s.net*100).toFixed(2) + '%' : '—', s:'公式型指标重算', cls: s.net !== null ? (s.net >= 0 ? 'good':'bad') : ''},
+    {t:'亏损 ASIN 数', v: neg, s:'净利率 < 0', cls: neg ? 'bad' : ''},
+    {t:'数据完整度', v: s.filledAsoas + ' / ' + rows.length, s:'ASOAS 已填（SIF自动拉取）· 售价已导入 ' + s.filledPrice, cls: (rows.length && s.filledAsoas === rows.length) ? 'good' : ''}
+  ];
+  var h = '';
+  for (var j = 0; j < cards.length; j++){
+    h += '<div class="kpi"><div class="t">' + cards[j].t + '</div><div class="v ' + cards[j].cls + '">' + cards[j].v + '</div><div class="s">' + cards[j].s + '</div></div>';
+  }
+  document.getElementById('kpis').innerHTML = h;
+  document.getElementById('brandSub').textContent = '当前页面：' + pageName + ' · ' + rows.length + ' ASIN';
+}
+function catRowHtml(label, n, vol, share, s, cls){
+  return '<tr class="' + cls + '"><td>' + label + '</td><td>' + n + '</td><td>' + vol.toLocaleString() + '</td><td>' + (share*100).toFixed(2) + '%</td>'
+    + '<td>' + (s.price ? '$'+s.price.v.toFixed(2)+'<span class="blank"> ('+s.price.n+')</span>' : '<span class="blank">—</span>') + '</td>'
+    + '<td>' + fmt(s.gml && s.gml.v, 2, true) + '</td>'
+    + '<td>' + fmt(s.cvr && s.cvr.v, 2, true) + '</td>'
+    + '<td>' + fmt(s.asoas && s.asoas.v, 2, true) + '</td>'
+    + '<td>' + fmt(s.ret && s.ret.v, 2, true) + '</td>'
+    + '<td>' + fmt(s.cpc && s.cpc.v, 2) + '</td>'
+    + '<td>' + fmt(s.acos, 2, true, false, true) + '</td>'
+    + '<td>' + fmt(s.ad, 2, true) + '</td>'
+    + '<td>' + fmt(s.net, 2, true, false, true) + '</td>'
+    + '<td>' + fmt(s.wh && s.wh.v, 2, true) + '</td>'
+    + '<td>' + fmt(s.promo && s.promo.v, 2, true) + '</td></tr>';
+}
+var DET_COLS = [
+  {k:'asoas', n:'ASOAS', pct:true}, {k:'price', n:'售价', money:true},
+  {k:'gml', n:'成交价毛利率', pct:true}, {k:'cvr', n:'转化率', pct:true},
+  {k:'vol', n:'月销量'}, {k:'ret', n:'退货率', pct:true},
+  {k:'cpc', n:'CPC', money:true}, {k:'wh', n:'仓储占比', pct:true}, {k:'promo', n:'促销占比', pct:true}
+];
+function renderSummary(rows){
+  if (!rows.length){
+    document.getElementById('sumTable').innerHTML = '<tbody><tr><td class="emptyHint" colspan="15"><div class="big">本页面还没有数据</div>点击右上角「导入数据」或「粘贴数据」，导入该类目的测算明细</td></tr></tbody>';
+    return;
+  }
+  var h = '<thead><tr><th>类型/层级</th><th>ASIN数</th><th>月销量</th><th>销量占比</th><th>售价(加权)</th><th>毛利率(加权)</th><th>转化率(加权)</th><th>ASOAS(加权)</th><th>退货率(加权)</th><th>CPC(加权)</th><th>ACOS(重算)</th><th>广告费比(重算)</th><th>净利率(重算)</th><th>仓储(加权)</th><th>促销(加权)</th></tr></thead><tbody>';
+  var cs = cats(rows), totalVol = groupSum(rows,'vol');
+  for (var i = 0; i < cs.length; i++){
+    var c = cs[i];
+    var rws = rows.filter(function(r){ return (r.cat || '未分类') === c; });
+    var s = sumGroup(rws, state.mode);
+    h += catRowHtml(c, rws.length, s.vol, totalVol ? s.vol/totalVol : 0, s, 'catRow');
+    var ts = tiers();
+    for (var j = 0; j < ts.length; j++){
+      (function(tn){
+        var trows = rws.filter(function(r){ return r.tier === tn; });
+        if (!trows.length) return;
+        var t = sumGroup(trows, state.mode);
+        h += catRowHtml('　' + tn, trows.length, t.vol, totalVol ? t.vol/totalVol : 0, t, 'tierRow');
+      })(ts[j]);
+    }
+  }
+  var all = sumGroup(rows, state.mode);
+  h += catRowHtml('总计 / 加权', rows.length, all.vol, 1, all, 'totalRow');
+  h += '</tbody>';
+  document.getElementById('sumTable').innerHTML = h;
+}
+function renderDetail(rows){
+  if (!rows.length){
+    document.getElementById('detTable').innerHTML = '<tbody><tr><td class="emptyHint" colspan="14">导入数据后，可在此直接编辑单元格</td></tr></tbody>';
+    return;
+  }
+  var h = '<thead><tr><th>图</th><th>ASIN</th><th>产品类型</th><th>层级</th>'
+    + DET_COLS.map(function(c){ return '<th>' + c.n + '</th>'; }).join('')
+    + '<th>ACOS</th><th>广告费比</th><th>净利率</th></tr></thead><tbody>';
+  for (var i = 0; i < rows.length; i++){
+    var r = rows[i], c = calcRow(r);
+    h += '<tr data-i="' + i + '">' + imgCellHtml(r.asin) + '<td><b>' + esc(r.asin) + '</b></td><td>' + esc(r.cat || '未分类') + '</td><td><span class="tag ' + (r.tier === '头部' ? 'head' : '') + '">' + esc(r.tier || '未分层') + '</span></td>';
+    for (var j = 0; j < DET_COLS.length; j++){
+      var col = DET_COLS[j], v = r[col.k];
+      var show;
+      if (v === null || v === undefined) show = '';
+      else if (col.pct) show = (+(v * 100).toFixed(2)) + '%';
+      else show = v;
+      h += '<td><input data-k="' + col.k + '" data-i="' + i + '" value="' + show + '" class="' + ((v === null || v === undefined) ? 'empty' : '') + '" placeholder="待填"></td>';
+    }
+    h += '<td>' + fmt(c.acos, 2, true, false, true) + '</td><td>' + fmt(c.ad, 2, true) + '</td><td>' + fmt(c.net, 2, true, false, true) + '</td></tr>';
+  }
+  h += '</tbody>';
+  document.getElementById('detTable').innerHTML = h;
+  bindDetailInputs();
+}
+function bindDetailInputs(){
+  var inputs = document.querySelectorAll('#detTable input');
+  for (var i = 0; i < inputs.length; i++){
+    inputs[i].addEventListener('change', onCellChange);
+  }
+}
+function onCellChange(e){
+  var rows = active().rows;
+  var i = +e.target.dataset.i, k = e.target.dataset.k;
+  var raw = e.target.value.trim();
+  var v = null;
+  if (raw !== ''){
+    var cleaned = raw.replace(/[%$,\s]/g, '');
+    var num = parseFloat(cleaned);
+    if (!isNaN(num)){
+      if (/[%％]/.test(raw) || (isRateField(k) && Math.abs(num) > 1)) num = num / 100;
+      v = num;
+    }
+  }
+  rows[i][k] = v;
+  e.target.classList.toggle('empty', v === null);
+  renderAll(); save();
+}
+function isRateField(k){ return ['asoas','gml','cvr','ret','wh','promo'].indexOf(k) >= 0; }
+/* ---------- 产品图片：通过本地服务(8790)按 ASIN 拉取并缓存；file:// 打开时显示占位 ---------- */
+function imgSrcUrl(asin){
+  if (location.protocol === 'http:') return '/api/product-img?asin=' + asin;
+  return '';
+}
+function imgCellHtml(asin){
+  if (!asin) return '<td class="imgCell"><span class="imgPh">—</span></td>';
+  var a = esc(String(asin).trim().toUpperCase());
+  var src = imgSrcUrl(a);
+  if (!src) return '<td class="imgCell"><span class="imgPh" title="需通过 http://127.0.0.1:8790/home.html 打开才能拉取图片">离线</span></td>';
+  return '<td class="imgCell"><img loading="lazy" src="' + src + '" alt="' + a + '" title="' + a + '"'
+    + ' onerror="this.parentNode.innerHTML=\'<span class=imgPh>无图</span>\';"></td>';
+}
+function renderCharts(rows){
+  if (!rows.length){ ['chartNet','chartVol'].forEach(function(id){
+    var cv = document.getElementById(id); cv.getContext('2d').clearRect(0,0,cv.width,cv.height);
+  }); return; }
+  drawBar('chartNet', cats(rows).map(function(c){
+    var s = sumGroup(rows.filter(function(r){ return (r.cat || '未分类') === c; }), state.mode);
+    return { label: c, v: s.net !== null ? s.net * 100 : null };
+  }));
+  var totalVol = groupSum(rows,'vol');
+  drawBar('chartVol', cats(rows).map(function(c){
+    var v = groupSum(rows.filter(function(r){ return (r.cat || '未分类') === c; }), 'vol');
+    return { label: c, v: totalVol ? v / totalVol * 100 : 0 };
+  }));
+}
+function drawBar(id, data){
+  var cv = document.getElementById(id);
+  var ctx = cv.getContext('2d');
+  var W = cv.width = cv.offsetWidth * 2, H = cv.height = 440;
+  ctx.clearRect(0,0,W,H);
+  var vals = data.filter(function(d){ return d.v !== null; }).map(function(d){ return d.v; });
+  var max = Math.max.apply(null, vals.concat([1]));
+  var min = Math.min.apply(null, vals.concat([0]));
+  if (min > 0 && id === 'chartNet') min = 0;
+  var pad = {l: 130, r: 20, t: 46, b: 34};
+  var bw = (W - pad.l - pad.r) / data.length;
+  ctx.font = '22px -apple-system,Microsoft YaHei,sans-serif';
+  var range = max - min || 1;
+  var zeroY = pad.t + (max / range) * (H - pad.t - pad.b);
+  for (var i = 0; i < data.length; i++){
+    var d = data[i];
+    var x = pad.l + i * bw + bw * 0.12, w = bw * 0.76;
+    if (d.v === null){
+      ctx.fillStyle = '#b9c4d2';
+      ctx.fillRect(x, H - pad.b - 4, w, 4);
+      ctx.fillStyle = '#6b7c93';
+      ctx.fillText('待填', x + w/2 - 20, H - pad.b - 12);
+    } else {
+      var y, hgt;
+      if (d.v >= 0){ y = pad.t + ((max - d.v) / range) * (H - pad.t - pad.b); hgt = zeroY - y; }
+      else { y = zeroY; hgt = pad.t + ((max - d.v) / range) * (H - pad.t - pad.b) - zeroY; }
+      ctx.fillStyle = d.v >= 0 ? '#0e9f6e' : '#e02424';
+      ctx.fillRect(x, y, w, Math.max(hgt, 2));
+      ctx.fillStyle = '#16233a';
+      ctx.fillText(d.v.toFixed(1), x + w/2 - ctx.measureText(d.v.toFixed(1)).width/2, y - 6);
+    }
+    ctx.fillStyle = '#6b7c93';
+    var lbl = d.label.length > 7 ? d.label.slice(0,7) + '…' : d.label;
+    ctx.fillText(lbl, pad.l + i * bw + bw/2 - ctx.measureText(lbl).width/2, H - pad.b + 22);
+  }
+  ctx.strokeStyle = '#dfe6ee';
+  ctx.beginPath(); ctx.moveTo(pad.l, zeroY); ctx.lineTo(W - pad.r, zeroY); ctx.stroke();
+}
+
+/* ---------- 页面管理 ---------- */
+function addPage(name, rows){
+  if (!name) name = '新测算页面 ' + (state.pages.length + 1);
+  var base = name, n = 2;
+  while (state.pages.some(function(p){ return p.name === name; })){ name = base + ' (' + (n++) + ')'; }
+  var p = { id: 'p' + (uidSeq++), name: name, rows: rows || [] };
+  state.pages.push(p);
+  state.activeId = p.id;
+  save(); renderAll();
+  toast('已新增页面「' + name + '」' + (rows && rows.length ? '（复制 ' + rows.length + ' 条）' : '，请导入该类目数据'));
+  return p;
+}
+function deletePage(id){
+  var p = state.pages.filter(function(x){ return x.id === id; })[0];
+  if (!p) return;
+  if (!confirm('确定删除页面「' + p.name + '」？该页 ' + p.rows.length + ' 条数据将从缓存中移除（不影响其他页面）。')) return;
+  state.pages = state.pages.filter(function(x){ return x.id !== id; });
+  if (!state.pages.length){
+    state.pages = [{ id: 'p' + (uidSeq++), name: '默认页面', rows: [] }];
+  }
+  if (state.activeId === id) state.activeId = state.pages[0].id;
+  save(); renderAll();
+  toast('已删除页面「' + p.name + '」');
+}
+function renamePage(id){
+  var p = state.pages.filter(function(x){ return x.id === id; })[0];
+  if (!p) return;
+  var name = prompt('重命名页面：', p.name);
+  if (name && name.trim()){ p.name = name.trim(); save(); renderAll(); }
+}
+function clearCurrentPage(){
+  var p = active();
+  if (!p) return;
+  var isSeed = p.name === '厨房收纳产品线' && p.rows.length === SEED.length;
+  if (!confirm('确定清空页面「' + p.name + '」的全部 ' + p.rows.length + ' 条数据？' + (isSeed ? '（该页将恢复为初始 46 ASIN 模板）' : ''))) return;
+  if (isSeed) p.rows = JSON.parse(JSON.stringify(SEED));
+  else p.rows = [];
+  save(); renderAll();
+  toast(isSeed ? '已恢复初始模板数据' : '已清空，可重新导入');
+}
+
+/* ---------- 导入 ---------- */
+function normalizeHeader(h){
+  h = String(h || '').trim().toLowerCase();
+  var map = {'asin':'asin','产品类型':'cat','类型':'cat','产品':'cat','类目':'cat','销量分层':'tier','产品销量分类':'tier','层级':'tier','分层':'tier',
+    'asoas':'asoas','售价':'price','价格':'price','成交价毛利率':'gml','毛利率':'gml',
+    '转化率':'cvr','月销量':'vol','销量':'vol','退货率':'ret','退货':'ret','cpc':'cpc','cpc(美元)':'cpc',
+    '仓储占比':'wh','仓储费比':'wh','促销占比':'promo','促销费比':'promo'};
+  return map[h] || null;
+}
+function parseValue(k, raw){
+  if (raw === null || raw === undefined) return null;
+  var s = String(raw).trim();
+  if (s === '' || s === '—') return null;
+  var isRate = isRateField(k);
+  var isInt = (k === 'vol');
+  var cleaned = s.replace(/[$,\s]/g, '');
+  var hadPct = /[%％]/.test(cleaned);
+  cleaned = cleaned.replace(/[%％]/g, '');
+  var num = parseFloat(cleaned);
+  if (isNaN(num)) return null;
+  if (hadPct) num = num / 100;
+  else if (isRate && Math.abs(num) > 1) num = num / 100;
+  if (isInt) num = Math.round(num);
+  return num;
+}
+function importRows(parsed){
+  if (!parsed.length){ toast('没有解析到有效数据（需包含 ASIN 列）'); return; }
+  var rows = active().rows;
+  var updated = 0, added = 0, skipped = 0;
+  var index = {};
+  for (var i = 0; i < rows.length; i++) index[rows[i].asin] = i;
+  for (var j = 0; j < parsed.length; j++){
+    var p = parsed[j];
+    if (!p.asin){ skipped++; continue; }
+    if (index[p.asin] !== undefined){
+      var t = rows[index[p.asin]];
+      for (var k in p){ if (k !== 'asin' && p[k] !== null) t[k] = p[k]; }
+      updated++;
+    } else {
+      var nr = {asin:p.asin, cat:p.cat || '未分类', tier:p.tier || '未分层',
+        asoas:null, price:null, gml:null, cvr:null, vol:null, ret:null, cpc:null, wh:null, promo:null};
+      for (var k2 in p){ if (p[k2] !== null) nr[k2] = p[k2]; }
+      rows.push(nr); added++;
+    }
+  }
+  save(); renderAll();
+  toast('导入到「' + active().name + '」：更新 ' + updated + '，新增 ' + added + (skipped ? '，跳过 ' + skipped : '') + '（其他页面不受影响）');
+}
+function parseTable(text){
+  var lines = text.split(/\r?\n/).filter(function(l){ return l.trim() !== ''; });
+  if (!lines.length) return [];
+  var sep = lines[0].indexOf('\t') >= 0 ? '\t' : (lines[0].split(';').length > lines[0].split(',').length ? ';' : ',');
+  var grid = lines.map(function(l){ return l.split(sep).map(function(c){ return c.replace(/^"|"$/g,'').trim(); }); });
+  var start = 0, colMap = null;
+  var headerCandidate = grid[0].map(normalizeHeader);
+  if (headerCandidate.filter(Boolean).length >= 3){
+    colMap = {}; headerCandidate.forEach(function(h, idx){ if (h) colMap[idx] = h; });
+    start = 1;
+  }
+  var out = [];
+  for (var i = start; i < grid.length; i++){
+    var cells = grid[i];
+    var rec = {asin:null, cat:null, tier:null, asoas:null, price:null, gml:null, cvr:null, vol:null, ret:null, cpc:null, wh:null, promo:null};
+    if (colMap){
+      for (var idx2 in colMap){ rec[colMap[idx2]] = (colMap[idx2] === 'asin' || colMap[idx2] === 'cat' || colMap[idx2] === 'tier') ? (cells[idx2] || null) : parseValue(colMap[idx2], cells[idx2]); }
+    } else {
+      var order = ['asin','cat','tier','asoas','price','gml','cvr','vol','ret','cpc','wh','promo'];
+      for (var m = 0; m < Math.min(order.length, cells.length); m++){
+        rec[order[m]] = (m < 3) ? (cells[m] || null) : parseValue(order[m], cells[m]);
+      }
+    }
+    if (rec.asin && /^B0[A-Z0-9]{8}$/i.test(rec.asin)) rec.asin = rec.asin.toUpperCase();
+    if (rec.asin) out.push(rec);
+  }
+  return out;
+}
+function importFile(file){
+  var name = file.name.toLowerCase();
+  if (name.endsWith('.csv') || name.endsWith('.txt')){
+    var reader = new FileReader();
+    reader.onload = function(){ importRows(parseTable(reader.result)); };
+    reader.readAsText(file, 'utf-8');
+  } else if (name.endsWith('.xlsx') || name.endsWith('.xls')){
+    if (typeof XLSX === 'undefined'){
+      toast('Excel 解析组件未加载（离线？），请改用 CSV 或粘贴导入');
+      return;
+    }
+    var r2 = new FileReader();
+    r2.onload = function(e){
+      try{
+        var wb = XLSX.read(e.target.result, {type:'array'});
+        // 后续数据统一填在“数据导出模板”页；若该页只有表头则回退第一个有数据的工作表
+        var sheetName = wb.SheetNames.indexOf('数据导出模板') >= 0 ? '数据导出模板' : wb.SheetNames[0];
+        var ws = wb.Sheets[sheetName];
+        if (sheetName === '数据导出模板' && (!ws || !ws['!ref'] || XLSX.utils.decode_range(ws['!ref']).e.r === 0)) {
+          sheetName = wb.SheetNames.find(function(n){ return n !== '数据导出模板' && wb.Sheets[n] && wb.Sheets[n]['!ref']; }) || wb.SheetNames[0];
+          ws = wb.Sheets[sheetName];
+        }
+        var csv = XLSX.utils.sheet_to_csv(ws);
+        importRows(parseTable(csv));
+      }catch(err){ toast('解析失败：' + err.message); }
+    };
+    r2.readAsArrayBuffer(file);
+  } else toast('仅支持 .csv / .xlsx / .txt');
+}
+
+/* ---------- 导出 ---------- */
+function exportCSV(){
+  var rows = active().rows;
+  if (!rows.length){ toast('当前页面没有数据可导出'); return; }
+  var head = ['ASIN','产品类型','销量分层','ASOAS','售价','成交价毛利率','转化率','月销量','退货率','CPC','仓储占比','促销占比','ACOS','广告费比','净利率'];
+  var lines = [head.join(',')];
+  for (var i = 0; i < rows.length; i++){
+    var r = rows[i], c = calcRow(r);
+    lines.push([r.asin, r.cat || '', r.tier || '', r.asoas, r.price, r.gml, r.cvr, r.vol, r.ret, r.cpc, r.wh, r.promo,
+      c.acos !== null ? c.acos.toFixed(4) : '', c.ad !== null ? c.ad.toFixed(4) : '', c.net !== null ? c.net.toFixed(4) : ''].join(','));
+  }
+  var blob = new Blob(['\ufeff' + lines.join('\n')], {type:'text/csv;charset=utf-8'});
+  var a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = active().name + '_利润测算明细_' + new Date().toISOString().slice(0,10) + '.csv';
+  a.click();
+  toast('已导出「' + active().name + '」的 CSV');
+}
+
+/* 只保留第一行表头的数据导出模板（与 Excel 模板 11 列完全一致） */
+function exportTemplate(){
+  var head = ['ASIN','产品类型','产品销量分类','售价','成交价毛利率','转化率','月销量','退货率','cpc','仓储占比','促销占比'];
+  if (typeof XLSX === 'undefined'){
+    var blob = new Blob(['\ufeff' + head.join(',')], {type:'text/csv;charset=utf-8'});
+    var a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+    a.download = '利润测算数据导出模板.csv'; a.click(); toast('已导出 CSV 模板（仅表头）'); return;
+  }
+  var wb = XLSX.utils.book_new();
+  var ws = XLSX.utils.aoa_to_sheet([head]);
+  ws['!cols'] = [{wch:16},{wch:20},{wch:16},{wch:12},{wch:16},{wch:12},{wch:12},{wch:12},{wch:10},{wch:12},{wch:12}];
+  XLSX.utils.book_append_sheet(wb, ws, '数据导出模板');
+  XLSX.writeFile(wb, '利润测算数据导出模板.xlsx');
+  toast('已导出 Excel 模板（仅第一行表头）');
+}
+
+/* ---------- 其他 ---------- */
+var toastTimer = null;
+function toast(msg){
+  var t = document.getElementById('toast');
+  t.textContent = msg; t.classList.add('on');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(function(){ t.classList.remove('on'); }, 3000);
+}
+function renderAll(){
+  var p = active();
+  renderTabs();
+  document.getElementById('stage').innerHTML =
+    '<div class="kpis" id="kpis"></div>' +
+    '<section><h2>分类加权汇总 <span class="hint">非公式型指标按销量占比加权；ACOS / 广告费比 / 净利率用加权输入重算</span></h2>' +
+    '<table id="sumTable"></table></section>' +
+    '<section><h2>图表</h2><div class="charts">' +
+    '<div class="chartBox"><h3>分类净利率（重算，%）</h3><canvas id="chartNet"></canvas></div>' +
+    '<div class="chartBox"><h3>分类月销量占比（%）</h3><canvas id="chartVol"></canvas></div>' +
+    '</div></section>' +
+    '<section><h2>测算明细 <span class="hint">橙色底=待填（ASOAS 由 SIF 自动拉取回填，售价手动导入），单元格可直接编辑，改动自动缓存</span></h2>' +
+    '<table class="detail" id="detTable"></table></section>';
+  renderKPI(p.rows, p.name);
+  renderSummary(p.rows);
+  renderDetail(p.rows);
+  renderCharts(p.rows);
+  document.getElementById('pastePageName').textContent = p.name;
+}
+
+/* ---------- 事件绑定 ---------- */
+document.getElementById('btnImport').addEventListener('click', function(){ document.getElementById('fileInput').click(); });
+document.getElementById('fileInput').addEventListener('change', function(e){
+  if (e.target.files.length) importFile(e.target.files[0]);
+  e.target.value = '';
+});
+document.getElementById('btnPaste').addEventListener('click', function(){ document.getElementById('pasteDialog').classList.add('on'); });
+document.getElementById('pasteCancel').addEventListener('click', function(){ document.getElementById('pasteDialog').classList.remove('on'); });
+document.getElementById('pasteOk').addEventListener('click', function(){
+  var txt = document.getElementById('pasteArea').value;
+  if (!txt.trim()){ toast('请先粘贴数据'); return; }
+  importRows(parseTable(txt));
+  document.getElementById('pasteArea').value = '';
+  document.getElementById('pasteDialog').classList.remove('on');
+});
+document.getElementById('btnExport').addEventListener('click', exportCSV);
+document.getElementById('btnTemplate').addEventListener('click', exportTemplate);
+document.getElementById('btnClear').addEventListener('click', clearCurrentPage);
+document.getElementById('btnRename').addEventListener('click', function(){ renamePage(state.activeId); });
+
+/* ---------- SIF 自动拉取（走 8787 统一代理 / 专用 Chrome 唯一登录点） ---------- */
+// 口径：ASOAS = 最近30天广告流量占比(adScore)均值，与反查流量词页"广告流量构成"一致；
+//       售价 = 最近30天 Buybox→成交→Prime 兜底均值，与 Excel 导出表口径一致。
+var SIF_PROXY = (location.protocol || 'http:') + '//' + (location.hostname || '127.0.0.1') + ':8787';
+var sifRunning = false;
+function sifRaw(path, body){
+  return fetch(SIF_PROXY + '/sif/api/raw', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ path: path, method: 'POST', body: body })
+  }).then(function(res){
+    return res.json().catch(function(){ throw {code:'BAD_RESPONSE', message:'统一代理返回非 JSON'}; });
+  }).then(function(j){
+    if (!j.ok) throw j.error || {code:'ERROR', message:'未知错误'};
+    return j.data;
+  });
+}
+function mean30(vals){
+  // 序列按日期正序：从末尾往前收集 30 个有效值（最近 30 天口径）
+  var out = [], i;
+  for (i = vals.length - 1; i >= 0 && out.length < 30; i--){
+    var v = vals[i];
+    if (v !== null && v !== undefined && v !== '' && isFinite(+v) && +v > 0) out.push(+v);
+  }
+  if (!out.length) return null;
+  var s = 0; for (i = 0; i < out.length; i++) s += out[i];
+  return Math.round(s / out.length * 10000) / 10000;
+}
+function sifFetchOne(asin){
+  return sifRaw('/api/search/timeMachine/asinOpTrafficTrend', {
+    asin: asin, granularity: 'day', listingSearch: false, lastMonths: 3,
+    fetchScore: true, fetchKeepa: true, dateAlignment: true
+  }).then(function(j){
+    var d = (j && j.data) || {};
+    var pick = function(name){
+      var src = d[name] || [];
+      return src.map(function(x){
+        if (x === null || x === undefined || x === '') return null;
+        if (typeof x === 'object'){
+          // ASOAS 口径=广告流量占比：只用 scoreRatio(0-1)。
+          // 绝不回退 score（流量绝对值，几十万级，当占比存会产生 >100% 垃圾数据）
+          if (typeof x.scoreRatio === 'number') return x.scoreRatio;
+          return null;
+        }
+        return +x;
+      });
+    };
+    var priceSrc = function(){
+      var bb = pick('buyboxPrice'), dl = pick('dealPrice'), pm = pick('primePrice');
+      return bb.map(function(v, i){ return (v !== null && v > 0) ? v : ((dl[i] !== null && dl[i] > 0) ? dl[i] : pm[i]); });
+    };
+    return { asoas: mean30(pick('adScore')), price: mean30(priceSrc()) };
+  });
+}
+function sifPull(){
+  if (sifRunning) return;
+  var page = active();
+  if (!page || !page.rows.length){ toast('当前页面没有数据'); return; }
+  // 口径：只自动拉取 ASOAS；售价为手动导入字段，不拉取、不覆盖
+  var todo = page.rows.filter(function(r){ return r.asin && rate(r.asoas) === null; });
+  if (!todo.length){ toast('本页 ASOAS 均已填写，无需拉取'); return; }
+  sifRunning = true;
+  var btn = document.getElementById('btnSif');
+  btn.disabled = true;
+  var done = 0, ok = 0, errs = [];
+  function next(){
+    if (done >= todo.length){
+      sifRunning = false; btn.disabled = false; btn.textContent = '⚡ 拉取ASOAS';
+      save(); renderAll();
+      var msg = '拉取完成：成功 ' + ok + ' / ' + todo.length;
+      if (errs.length) msg += '；失败 ' + errs.length + '（' + errs.slice(0, 3).join('；') + (errs.length > 3 ? ' 等' : '') + '）';
+      toast(msg);
+      return;
+    }
+    var r = todo[done];
+    btn.textContent = '⚡ SIF 拉取 ' + (done + 1) + '/' + todo.length;
+    sifFetchOne(String(r.asin).trim().toUpperCase()).then(function(got){
+      if (got.asoas !== null && rate(r.asoas) === null) r.asoas = got.asoas;
+      ok++;
+    }).catch(function(e){
+      errs.push((e && e.code) === 'NOT_LOGGED_IN' ? 'SIF未登录'
+        : (e && e.code) === 'RATE_LIMITED' ? 'SIF限流'
+        : ((r.asin || '') + ':' + ((e && e.message) || '未知错误').slice(0, 40)));
+      if ((e && e.code) === 'NOT_LOGGED_IN' || (e && e.code) === 'RATE_LIMITED'){
+        // 登录/限流问题是全局性的，继续拉只会连续失败，先中止
+        errs = errs.concat(['已中止：请登录 SIF 或稍后再试']);
+        done = todo.length - 1;
+      }
+    }).then(function(){
+      done++;
+      if (ok > 0 && done % 3 === 0) { save(); renderAll(); } // 每3个落一次缓存，中途可见
+      setTimeout(next, 800); // 串行限速，避免触发 SIF 限流
+    });
+  }
+  next();
+}
+document.getElementById('btnSif').addEventListener('click', sifPull);
+
+/* ---------- 清除超范围比率值（ASOAS/毛利率/转化率/退货率/仓储/促销 >100% 必为无效数据） ---------- */
+function cleanInvalidRates(){
+  var page = active();
+  if (!page || !page.rows.length){ toast('当前页面没有数据'); return; }
+  var bad = [];
+  page.rows.forEach(function(r){
+    ['asoas','gml','cvr','ret','wh','promo'].forEach(function(k){
+      if (r[k] !== null && r[k] !== undefined && r[k] > 1){
+        bad.push(r.asin + ' ' + k + '=' + (+(r[k] * 100).toFixed(2)) + '%');
+        r[k] = null;
+      }
+    });
+  });
+  if (!bad.length){ toast('当前页面没有发现超范围（>100%）的比率数据'); return; }
+  save(); renderAll();
+  toast('已清除 ' + bad.length + ' 个无效值（置为待填）：' + bad.slice(0, 3).join('；') + (bad.length > 3 ? ' 等' : ''));
+}
+document.getElementById('btnClean').addEventListener('click', cleanInvalidRates);
+
+document.getElementById('modeSel').addEventListener('change', function(e){
+  state.mode = e.target.value; save(); renderAll();
+  toast('已切换加权口径：' + (state.mode === 'zero' ? '缺数据按 0 计' : '排除缺数据行'));
+});
+document.getElementById('newPageCancel').addEventListener('click', function(){ document.getElementById('newPageDialog').classList.remove('on'); });
+document.getElementById('newPageBlank').addEventListener('click', function(){
+  var name = document.getElementById('newPageName').value.trim();
+  document.getElementById('newPageDialog').classList.remove('on');
+  document.getElementById('newPageName').value = '';
+  addPage(name, []);
+});
+document.getElementById('newPageCopy').addEventListener('click', function(){
+  var name = document.getElementById('newPageName').value.trim();
+  var src = JSON.parse(JSON.stringify(active().rows));
+  document.getElementById('newPageDialog').classList.remove('on');
+  document.getElementById('newPageName').value = '';
+  addPage(name, src);
+});
+document.addEventListener('paste', function(e){
+  if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+  var txt = (e.clipboardData || window.clipboardData).getData('text');
+  if (txt && txt.indexOf('\t') >= 0){
+    var parsed = parseTable(txt);
+    if (parsed.length){ importRows(parsed); }
+  }
+});
+window.addEventListener('resize', function(){ renderCharts(active().rows); });
+
+load();
+renderAll();
+document.getElementById('cacheInfo').textContent = ' · 已载入 ' + state.pages.length + ' 个页面';
+if (typeof XLSX === 'undefined'){
+  var s = document.createElement('script');
+  s.src = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';
+  s.onload = function(){ toast('Excel 导入组件就绪'); };
+  document.head.appendChild(s);
+}
+</script>
+</body>
+</html>

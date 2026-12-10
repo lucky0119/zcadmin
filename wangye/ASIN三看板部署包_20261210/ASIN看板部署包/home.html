@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ASIN 运营监控中心</title>
+<style>
+:root{
+  --accent:#d97706; --accent-soft:#fff7e8;
+  --navy:#1e3a5f; --ink:#16233a; --muted:#6b7c93;
+  --line:#dfe6ee; --soft:#f6f8fb; --bg:#eef2f7;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{
+  font:13px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif;
+  color:var(--ink);background:var(--bg);
+  display:flex;flex-direction:column;overflow:hidden;
+}
+.topbar{
+  flex:0 0 auto;background:#fff;border-bottom:1px solid var(--line);
+  padding:10px 18px;display:flex;align-items:center;gap:22px;
+  box-shadow:0 1px 3px rgba(30,58,95,.04);z-index:2;
+}
+.brand{display:flex;align-items:center;gap:11px;flex:0 0 auto}
+.logo{
+  width:36px;height:36px;border-radius:9px;
+  background:linear-gradient(135deg,var(--navy),#2c5282);
+  color:#fff;display:flex;align-items:center;justify-content:center;
+  font:700 12px/1 var(--mono);letter-spacing:.5px;
+}
+.brand h1{font-size:15px;margin:0;font-weight:650;color:var(--navy)}
+.brand p{margin:1px 0 0;font-size:11px;color:var(--muted)}
+.tabs{display:flex;gap:6px;align-items:center;flex:1;min-width:0}
+.tab{
+  display:flex;align-items:center;gap:8px;
+  padding:8px 13px;border:1px solid transparent;border-radius:8px;
+  background:transparent;color:var(--muted);cursor:pointer;
+  font-size:12.5px;transition:.15s;white-space:nowrap;
+}
+.tab:hover{background:var(--soft);color:var(--navy)}
+.tab.on{background:var(--accent-soft);border-color:#f3d9a8;color:var(--navy);font-weight:650}
+.tab .ico{
+  width:18px;height:18px;border-radius:5px;background:var(--soft);
+  display:flex;align-items:center;justify-content:center;font-size:11px;
+}
+.tab.on .ico{background:var(--accent);color:#fff}
+.tab .port{font:10.5px var(--mono);color:#93a1b3}
+.actions{display:flex;gap:8px;flex:0 0 auto}
+.btn{
+  padding:7px 11px;border:1px solid var(--line);border-radius:7px;
+  background:#fff;color:var(--navy);cursor:pointer;font-size:12px;
+}
+.btn:hover{border-color:var(--accent);color:var(--accent)}
+.stage{flex:1;position:relative;min-height:0}
+.frame{position:absolute;inset:0;width:100%;height:100%;border:0;background:#fff;display:none}
+.frame.on{display:block}
+.statusbar{
+  flex:0 0 auto;height:28px;background:#fff;border-top:1px solid var(--line);
+  display:flex;align-items:center;justify-content:space-between;
+  padding:0 18px;font-size:11px;color:var(--muted);
+}
+.statusbar b{color:var(--navy);font-weight:600}
+.dot{display:inline-block;width:6px;height:6px;border-radius:50%;background:#10b981;margin-right:5px}
+@media(max-width:900px){
+  .topbar{gap:10px;padding:8px 10px}
+  .brand p,.tab .port{display:none}
+}
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <div class="logo">ASIN</div>
+    <div><h1>运营监控中心</h1><p>SIF 数据看板 · 统一入口</p></div>
+  </div>
+  <nav class="tabs" id="tabs">
+    <button class="tab on" data-key="weekly">
+      <span class="ico">▦</span><span>ASIN 周度运营监控</span><span class="port">:8787</span>
+    </button>
+    <button class="tab" data-key="keyword">
+      <span class="ico">◈</span><span>SIF 关键词产品趋势</span><span class="port">:8788</span>
+    </button>
+    <button class="tab" data-key="profit">
+      <span class="ico">¥</span><span>利润测算</span><span class="port">:8790</span>
+    </button>
+  </nav>
+  <div class="actions">
+    <button class="btn" id="btnReload" title="重新载入当前看板">↻ 刷新</button>
+    <button class="btn" id="btnPopout" title="在新窗口打开当前看板">↗ 新窗口</button>
+  </div>
+</header>
+<main class="stage">
+  <iframe class="frame on" id="f-weekly" title="ASIN 周度运营监控"></iframe>
+  <iframe class="frame" id="f-keyword" title="SIF 关键词产品趋势"></iframe>
+  <iframe class="frame" id="f-profit" title="利润测算"></iframe>
+</main>
+<footer class="statusbar">
+  <span><span class="dot"></span>当前看板：<b id="curName">ASIN 周度运营监控</b> · 各看板数据独立，切换不丢失状态</span>
+  <span>请勿关闭最小化的服务窗口</span>
+</footer>
+<script>
+(function(){
+  // 用当前访问主机名构造地址：本机用 127.0.0.1，局域网用内网 IP
+  var proto = location.protocol || 'http:';
+  var host = location.hostname || '127.0.0.1';
+  var BOARDS = {
+    weekly: {name:'ASIN 周度运营监控', url:proto+'//'+host+':8787/index.html'},
+    keyword:{name:'SIF 关键词产品趋势', url:proto+'//'+host+':8788/index.html'},
+    profit: {name:'利润测算', url:proto+'//'+host+':8790/home.html'}
+  };
+  var KEY = 'asin-portal-tab';
+  var tabs = [].slice.call(document.querySelectorAll('.tab'));
+  var frames = {weekly:document.getElementById('f-weekly'), keyword:document.getElementById('f-keyword'), profit:document.getElementById('f-profit')};
+  var cur = localStorage.getItem(KEY);
+  if (!BOARDS[cur]) cur = 'weekly';
+
+  // 每次载入入口页都给两个 iframe 重新赋带时间戳的 src，强制取最新版（绕过浏览器缓存）
+  var bootTs = Date.now();
+  Object.keys(frames).forEach(function(k){
+    frames[k].src = BOARDS[k].url + '?_t=' + bootTs;
+  });
+
+  function select(key, remember){
+    if (!BOARDS[key]) return;
+    cur = key;
+    tabs.forEach(function(t){ t.classList.toggle('on', t.dataset.key === key); });
+    Object.keys(frames).forEach(function(k){ frames[k].classList.toggle('on', k === key); });
+    document.getElementById('curName').textContent = BOARDS[key].name;
+    if (remember !== false) localStorage.setItem(KEY, key);
+  }
+  tabs.forEach(function(t){ t.addEventListener('click', function(){ select(t.dataset.key); }); });
+  document.getElementById('btnReload').addEventListener('click', function(){
+    frames[cur].src = BOARDS[cur].url + '?_t=' + Date.now();
+  });
+  document.getElementById('btnPopout').addEventListener('click', function(){
+    window.open(BOARDS[cur].url, '_blank');
+  });
+  document.addEventListener('keydown', function(e){
+    if (e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+      var keys = Object.keys(BOARDS), i = keys.indexOf(cur);
+      i = (i + (e.key === 'ArrowRight' ? 1 : keys.length - 1)) % keys.length;
+      select(keys[i]);
+    }
+  });
+  select(cur, false);
+})();
+</script>
+</body>
+</html>

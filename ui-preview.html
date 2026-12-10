@@ -1,0 +1,1242 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>资产管理系统 · UI 预览（Apple 风格）</title>
+<style>
+/* ---------------- Tokens：浅色 ---------------- */
+:root {
+  color-scheme: light dark;
+
+  --bg-app: #f5f5f7;
+  --bg-surface: #ffffff;
+  --bg-subtle: #f1f1f5;
+  --bg-sidebar: #fbfbfd;
+  --bg-inset: #fafafa;
+
+  --label: #1d1d1f;
+  --label-2: #4b4b52;
+  --label-3: #5c5c63;
+  --separator: rgba(60, 60, 67, 0.16);
+  --separator-strong: rgba(60, 60, 67, 0.28);
+
+  --accent: #5746b8;
+  --accent-fill: #5746b8;
+  --accent-pressed: #463895;
+  --accent-soft: #f2effb;
+  --accent-on-soft: #4f3fa3;
+
+  --red: #b3261e;
+  --red-soft: #fdf0ee;
+  --amber: #8a5a00;
+  --amber-soft: #fff6e5;
+  --green: #176f4e;
+  --green-soft: #edf8f3;
+  --blue: #0b5cad;
+  --blue-soft: #edf4fd;
+
+  --fill-hover: rgba(120, 120, 128, 0.08);
+  --fill-selected: rgba(120, 120, 128, 0.14);
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.04), 0 10px 28px rgba(0, 0, 0, 0.035);
+  --shadow-popover: 0 12px 36px rgba(0, 0, 0, 0.12);
+
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 22px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+
+  --font: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB",
+    "Microsoft YaHei", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --ease: cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+/* ---------------- Tokens：深色（跟随系统；预览按钮可强制） ---------------- */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-preview-theme="light"]) {
+    --bg-app: #000000;
+    --bg-surface: #1c1c1e;
+    --bg-subtle: #2c2c2e;
+    --bg-sidebar: #161617;
+    --bg-inset: #242426;
+
+    --label: #f5f5f7;
+    --label-2: #b5b5be;
+    --label-3: #a1a1aa;
+    --separator: rgba(235, 235, 245, 0.14);
+    --separator-strong: rgba(235, 235, 245, 0.24);
+
+    --accent: #c3b4ff;
+    --accent-fill: #6c5bd6;
+    --accent-pressed: #5b4ac0;
+    --accent-soft: #2a2445;
+    --accent-on-soft: #d3c8ff;
+
+    --red: #ff8a80;
+    --red-soft: #3a1f1c;
+    --amber: #ffb340;
+    --amber-soft: #2e200a;
+    --green: #6ee7a8;
+    --green-soft: #102a1c;
+    --blue: #7cc0ff;
+    --blue-soft: #102133;
+
+    --fill-hover: rgba(235, 235, 245, 0.08);
+    --fill-selected: rgba(235, 235, 245, 0.14);
+    --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.4), 0 12px 32px rgba(0, 0, 0, 0.3);
+    --shadow-popover: 0 16px 42px rgba(0, 0, 0, 0.55);
+  }
+}
+:root[data-preview-theme="dark"] {
+  --bg-app: #000000;
+  --bg-surface: #1c1c1e;
+  --bg-subtle: #2c2c2e;
+  --bg-sidebar: #161617;
+  --bg-inset: #242426;
+
+  --label: #f5f5f7;
+  --label-2: #b5b5be;
+  --label-3: #a1a1aa;
+  --separator: rgba(235, 235, 245, 0.14);
+  --separator-strong: rgba(235, 235, 245, 0.24);
+
+  --accent: #c3b4ff;
+  --accent-fill: #6c5bd6;
+  --accent-pressed: #5b4ac0;
+  --accent-soft: #2a2445;
+  --accent-on-soft: #d3c8ff;
+
+  --red: #ff8a80;
+  --red-soft: #3a1f1c;
+  --amber: #ffb340;
+  --amber-soft: #2e200a;
+  --green: #6ee7a8;
+  --green-soft: #102a1c;
+  --blue: #7cc0ff;
+  --blue-soft: #102133;
+
+  --fill-hover: rgba(235, 235, 245, 0.08);
+  --fill-selected: rgba(235, 235, 245, 0.14);
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.4), 0 12px 32px rgba(0, 0, 0, 0.3);
+  --shadow-popover: 0 16px 42px rgba(0, 0, 0, 0.55);
+}
+
+/* ---------------- 基础 ---------------- */
+*, *::before, *::after { box-sizing: border-box; }
+html { font-size: 100%; -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  min-height: 100vh;
+  background: #e8e8ed;
+  color: var(--label);
+  font: 400 14px/1.5 var(--font);
+  -webkit-font-smoothing: antialiased;
+}
+button, input, select { font: inherit; }
+button { color: inherit; }
+svg { display: block; }
+[hidden] { display: none !important; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+.preview-bar {
+  max-width: 1440px;
+  margin: 0 auto;
+  padding: 14px 20px 12px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.preview-title { font-size: 13px; font-weight: 600; letter-spacing: 0.01em; }
+.preview-note { font-size: 12px; color: #4b4b52; }
+.preview-controls { display: flex; gap: 6px; margin-left: auto; flex-wrap: wrap; }
+.preview-control {
+  min-height: 30px;
+  padding: 0 12px;
+  border: 1px solid rgba(60, 60, 67, 0.2);
+  border-radius: 999px;
+  background: #ffffff;
+  color: #1d1d1f;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.preview-control[aria-pressed="true"] { background: #1d1d1f; border-color: #1d1d1f; color: #ffffff; }
+
+.app-frame {
+  max-width: 1440px;
+  margin: 0 auto 24px;
+  padding: 0 20px;
+}
+.app-shell {
+  display: grid;
+  grid-template-columns: 248px minmax(0, 1fr);
+  height: min(880px, calc(100vh - 92px));
+  min-height: 680px;
+  overflow: hidden;
+  border: 1px solid var(--separator);
+  border-radius: var(--radius-lg);
+  background: var(--bg-app);
+  box-shadow: var(--shadow-card);
+}
+
+/* ---------------- 侧边栏 ---------------- */
+.sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 18px 12px;
+  background: var(--bg-sidebar);
+  border-right: 1px solid var(--separator);
+  overflow-y: auto;
+}
+.brand { display: flex; align-items: center; gap: 10px; padding: 0 8px; min-height: 46px; }
+.brand-mark {
+  width: 34px; height: 34px; flex: 0 0 34px;
+  display: grid; place-items: center;
+  border-radius: 10px;
+  background: var(--accent-fill);
+  color: #ffffff;
+}
+.brand-mark svg { width: 19px; height: 19px; }
+.brand-name, .brand-sub { display: block; }
+.brand-name { font-size: 14px; font-weight: 600; line-height: 1.2; }
+.brand-sub { font-size: 11px; color: var(--label-2); }
+.nav-group { display: flex; flex-direction: column; gap: 2px; }
+.nav-group-title {
+  padding: 0 10px 6px;
+  color: var(--label-2);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+.nav-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 40px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--label);
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+.nav-item svg { width: 18px; height: 18px; flex: 0 0 18px; color: var(--label-2); }
+.nav-item:hover { background: var(--fill-hover); }
+.nav-item[aria-current="page"] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.nav-item[aria-current="page"] svg { color: var(--accent); }
+.nav-label { flex: 1; }
+.nav-badge {
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  display: grid; place-items: center;
+  border-radius: 999px;
+  background: var(--red-soft);
+  color: var(--red);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+/* ---------------- 工具栏 ---------------- */
+.main { min-width: 0; display: flex; flex-direction: column; }
+.toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  min-height: 58px;
+  padding: 0 26px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--separator);
+}
+.toolbar-leading { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.toolbar-title { font-size: 14px; font-weight: 600; white-space: nowrap; }
+.toolbar-breadcrumb { color: var(--label-2); font-size: 12px; white-space: nowrap; }
+.toolbar-spacer { flex: 1; }
+.toolbar-trailing { display: flex; align-items: center; gap: 8px; }
+.toolbar-search {
+  width: 236px;
+  min-height: 34px;
+  display: flex; align-items: center; gap: 8px;
+  padding: 0 10px;
+  border-radius: 9px;
+  background: var(--bg-subtle);
+  border: 1px solid transparent;
+}
+.toolbar-search:focus-within { border-color: var(--accent); }
+.toolbar-search svg { width: 16px; height: 16px; color: var(--label-2); flex: 0 0 16px; }
+.toolbar-search input {
+  width: 100%; min-width: 0;
+  border: 0; outline: 0; background: transparent;
+  color: var(--label); font-size: 13px;
+}
+.toolbar-search input::placeholder { color: var(--label-2); }
+.icon-btn {
+  position: relative;
+  width: 34px; height: 34px;
+  display: grid; place-items: center;
+  border: 0; border-radius: 9px;
+  background: transparent;
+  cursor: pointer;
+}
+.icon-btn:hover { background: var(--fill-hover); }
+.icon-btn svg { width: 18px; height: 18px; }
+.icon-dot {
+  position: absolute; top: 6px; right: 6px;
+  width: 6px; height: 6px; border-radius: 50%;
+  background: var(--red);
+  box-shadow: 0 0 0 2px var(--bg-surface);
+}
+.user-chip {
+  display: flex; align-items: center; gap: 8px;
+  min-height: 36px; padding: 0 8px;
+  border: 0; border-radius: 9px;
+  background: transparent;
+}
+.user-chip:hover { background: var(--fill-hover); }
+.avatar {
+  width: 28px; height: 28px; flex: 0 0 28px;
+  display: grid; place-items: center;
+  border-radius: 50%;
+  background: var(--accent-soft); color: var(--accent);
+  font-size: 12px; font-weight: 600;
+}
+.user-name { font-size: 12px; font-weight: 600; white-space: nowrap; }
+
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+  min-height: 34px; padding: 0 14px;
+  border: 1px solid transparent; border-radius: 9px;
+  background: transparent;
+  font-size: 13px; font-weight: 600;
+  cursor: pointer;
+  transition: transform 0.12s ease, background 0.15s ease, border-color 0.15s ease;
+}
+.btn:active { transform: scale(0.98); }
+.btn svg { width: 16px; height: 16px; }
+.btn--primary { background: var(--accent-fill); color: #ffffff; }
+.btn--primary:hover { background: var(--accent-pressed); }
+.btn--secondary { background: var(--bg-surface); border-color: var(--separator-strong); color: var(--label); }
+.btn--secondary:hover { background: var(--fill-hover); }
+.btn--plain { color: var(--accent); padding: 0 8px; font-weight: 500; }
+.btn--plain:hover { background: var(--accent-soft); }
+.btn--danger { color: var(--red); background: var(--red-soft); }
+.btn--danger:hover { filter: brightness(0.98); }
+.btn--block { width: 100%; }
+
+/* ---------------- 内容区 ---------------- */
+.content { flex: 1; overflow-y: auto; padding: 26px 30px 40px; }
+.page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 20px; }
+.page-head h1 { margin: 0 0 4px; font-size: 26px; line-height: 32px; font-weight: 600; letter-spacing: -0.02em; }
+.page-head p { margin: 0; color: var(--label-2); font-size: 13px; }
+.page-meta { color: var(--label-2); font-size: 12px; white-space: nowrap; }
+
+.card {
+  background: var(--bg-surface);
+  border: 1px solid var(--separator);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card);
+}
+.attention { padding: 18px; margin-bottom: 16px; }
+.section-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+.section-head h2 { margin: 0; font-size: 15px; font-weight: 600; }
+.section-hint { color: var(--label-2); font-size: 12px; }
+.task-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.task-item {
+  display: flex; align-items: center; gap: 11px;
+  min-width: 0; min-height: 76px;
+  padding: 12px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+  text-align: left;
+  cursor: pointer;
+}
+.task-item:hover { border-color: var(--separator-strong); background: var(--bg-surface); }
+.task-icon {
+  width: 32px; height: 32px; flex: 0 0 32px;
+  display: grid; place-items: center;
+  border-radius: 10px;
+}
+.task-icon svg { width: 17px; height: 17px; }
+.task-icon.red { color: var(--red); background: var(--red-soft); }
+.task-icon.amber { color: var(--amber); background: var(--amber-soft); }
+.task-icon.blue { color: var(--blue); background: var(--blue-soft); }
+.task-icon.purple { color: var(--accent); background: var(--accent-soft); }
+.task-body { min-width: 0; }
+.task-count { display: block; font-size: 21px; line-height: 24px; font-weight: 600; letter-spacing: -0.01em; }
+.task-count small { margin-left: 2px; font-size: 11px; font-weight: 500; color: var(--label-2); }
+.task-label { display: block; margin-top: 2px; color: var(--label-2); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.task-arrow { margin-left: auto; color: var(--label-3); font-size: 17px; }
+
+.kpi-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin-bottom: 16px; }
+.kpi { padding: 16px; }
+.kpi-label { color: var(--label-2); font-size: 12px; }
+.kpi-value { margin-top: 6px; font-size: 24px; line-height: 28px; font-weight: 600; letter-spacing: -0.02em; }
+.kpi-value small { font-size: 12px; font-weight: 500; color: var(--label-2); margin-left: 2px; }
+.kpi-note { margin-top: 6px; color: var(--label-2); font-size: 11px; }
+.kpi-track { height: 4px; margin-top: 10px; border-radius: 999px; background: var(--bg-subtle); overflow: hidden; }
+.kpi-track > span { display: block; height: 100%; border-radius: inherit; background: var(--accent); }
+.kpi-link {
+  margin-top: 10px; padding: 0;
+  border: 0; background: transparent;
+  color: var(--accent); font-size: 12px; font-weight: 600; cursor: pointer;
+}
+.kpi-link:hover { text-decoration: underline; }
+
+.lower-grid { display: grid; grid-template-columns: 1.05fr 0.95fr; gap: 16px; }
+.panel { padding: 18px; }
+.bar-row + .bar-row { margin-top: 15px; }
+.bar-label { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 12px; }
+.bar-name { display: inline-flex; align-items: center; gap: 7px; min-width: 0; }
+.bar-swatch { width: 8px; height: 8px; border-radius: 3px; flex: 0 0 8px; }
+.bar-value { color: var(--label-2); white-space: nowrap; }
+.bar-track { height: 7px; margin-top: 7px; border-radius: 999px; background: var(--bg-subtle); overflow: hidden; }
+.bar-track > span { display: block; height: 100%; border-radius: inherit; }
+.bar-foot { margin-top: 4px; color: var(--label-2); font-size: 11px; }
+.activity-row {
+  display: grid; grid-template-columns: 30px minmax(0, 1fr) auto;
+  gap: 10px; align-items: start;
+  padding: 11px 0;
+}
+.activity-row + .activity-row { border-top: 1px solid var(--separator); }
+.activity-icon {
+  width: 30px; height: 30px; display: grid; place-items: center;
+  border-radius: 9px; background: var(--bg-subtle); color: var(--label-2);
+}
+.activity-icon svg { width: 15px; height: 15px; }
+.activity-title { font-size: 13px; font-weight: 500; }
+.activity-sub { margin-top: 2px; color: var(--label-2); font-size: 11px; }
+.activity-time { color: var(--label-2); font-size: 11px; white-space: nowrap; }
+
+/* ---------------- 领用归还 ---------------- */
+.tabs { display: flex; align-items: flex-end; gap: 4px; border-bottom: 1px solid var(--separator); margin-bottom: 16px; }
+.tab {
+  position: relative;
+  min-height: 40px; padding: 0 14px;
+  border: 0; background: transparent;
+  color: var(--label-2); font-size: 13px; font-weight: 500; cursor: pointer;
+}
+.tab:hover { background: var(--fill-hover); }
+.tab[aria-selected="true"] { color: var(--accent); font-weight: 600; }
+.tab[aria-selected="true"]::after {
+  content: ""; position: absolute; left: 12px; right: 12px; bottom: -1px;
+  height: 2px; border-radius: 2px; background: var(--accent);
+}
+.tab-count { margin-left: 4px; color: var(--label-2); font-size: 11px; }
+.table-card { padding: 0; overflow: hidden; }
+.table-toolbar {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  padding: 14px 16px; border-bottom: 1px solid var(--separator);
+}
+.table-search {
+  width: min(360px, 100%); min-height: 34px;
+  display: flex; align-items: center; gap: 8px;
+  padding: 0 10px;
+  border: 1px solid var(--separator-strong); border-radius: 9px;
+  background: var(--bg-surface);
+}
+.table-search:focus-within { border-color: var(--accent); }
+.table-search svg { width: 16px; height: 16px; color: var(--label-2); }
+.table-search input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--label); font-size: 13px; }
+.table-search input::placeholder { color: var(--label-2); }
+.clear-btn { display: none; width: 24px; height: 24px; border: 0; border-radius: 6px; background: var(--fill-hover); color: var(--label-2); cursor: pointer; }
+.clear-btn.is-visible { display: grid; place-items: center; }
+.select-wrap { position: relative; }
+.select-wrap select {
+  min-height: 34px; padding: 0 30px 0 11px;
+  border: 1px solid var(--separator-strong); border-radius: 9px;
+  background: var(--bg-surface); color: var(--label); font-size: 13px;
+  appearance: none; cursor: pointer;
+}
+.select-wrap svg { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); width: 14px; height: 14px; color: var(--label-2); pointer-events: none; }
+.table-toolbar .spacer { flex: 1; }
+.popover-wrap { position: relative; }
+.popover {
+  position: absolute; right: 0; top: calc(100% + 8px); z-index: 20;
+  width: 218px; padding: 12px;
+  border: 1px solid var(--separator); border-radius: var(--radius-md);
+  background: var(--bg-surface); box-shadow: var(--shadow-popover);
+}
+.popover h3 { margin: 0 0 8px; font-size: 12px; font-weight: 600; }
+.check-row { display: flex; align-items: center; gap: 8px; min-height: 30px; font-size: 12px; }
+.check-row input { width: 15px; height: 15px; accent-color: var(--accent-fill); }
+.table-scroll { overflow-x: auto; }
+table { width: 100%; min-width: 1020px; border-collapse: separate; border-spacing: 0; }
+thead th {
+  position: sticky; top: 0; z-index: 2;
+  padding: 10px 14px;
+  background: var(--bg-inset);
+  border-bottom: 1px solid var(--separator);
+  color: var(--label-2); font-size: 11px; font-weight: 600; text-align: left;
+  white-space: nowrap;
+}
+thead th button {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 0; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer;
+}
+thead th button:hover { color: var(--accent); }
+tbody td { padding: 12px 14px; border-bottom: 1px solid var(--separator); font-size: 12px; vertical-align: middle; }
+tbody tr:last-child td { border-bottom: 0; }
+tbody tr:nth-child(even) { background: rgba(120, 120, 128, 0.035); }
+tbody tr:hover { background: var(--fill-hover); }
+.cell-strong { font-weight: 600; }
+.cell-code { font-family: var(--font-mono); font-size: 11px; color: var(--label-2); }
+.cell-muted { color: var(--label-3); }
+.cell-sub { display: block; margin-top: 2px; color: var(--label-2); font-size: 11px; }
+.person { display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; }
+.person .avatar { width: 24px; height: 24px; flex-basis: 24px; font-size: 10px; }
+.cpu-score { font-variant-numeric: tabular-nums; }
+.cpu-tier { display: block; margin-top: 2px; color: var(--label-2); font-size: 11px; }
+.status-pill {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 4px 9px; border-radius: 999px;
+  font-size: 11px; font-weight: 600; white-space: nowrap;
+}
+.status-pill .glyph { width: 7px; height: 7px; flex: 0 0 7px; background: currentColor; }
+.status-pill.overdue { color: var(--red); background: var(--red-soft); }
+.status-pill.overdue .glyph { border-radius: 2px; transform: rotate(45deg); }
+.status-pill.on-loan { color: var(--blue); background: var(--blue-soft); }
+.status-pill.on-loan .glyph { border-radius: 50%; }
+.status-pill.available { color: var(--green); background: var(--green-soft); }
+.status-pill.available .glyph { border-radius: 50% 50% 2px 50%; }
+.status-pill.repair { color: var(--amber); background: var(--amber-soft); }
+.status-pill.repair .glyph { border-radius: 2px; }
+.row-actions { display: flex; gap: 4px; white-space: nowrap; }
+.row-action {
+  min-height: 28px; padding: 0 7px;
+  border: 0; border-radius: 7px; background: transparent;
+  color: var(--accent); font-size: 12px; font-weight: 600; cursor: pointer;
+}
+.row-action:hover { background: var(--accent-soft); }
+.row-action.plain { color: var(--label-2); }
+.row-action.plain:hover { background: var(--fill-hover); }
+.table-foot {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 12px 16px; border-top: 1px solid var(--separator);
+  color: var(--label-2); font-size: 12px;
+}
+.page-dots { display: flex; gap: 4px; }
+.page-dots button {
+  width: 28px; height: 28px; border: 0; border-radius: 7px;
+  background: transparent; color: var(--label-2); font-size: 12px; cursor: pointer;
+}
+.page-dots button[aria-current="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+
+.approval-list { display: grid; gap: 12px; }
+.approval-item {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 16px; align-items: center;
+  padding: 16px;
+  border: 1px solid var(--separator); border-radius: var(--radius-md);
+  background: var(--bg-surface);
+}
+.approval-title { font-size: 13px; font-weight: 600; }
+.approval-meta { margin-top: 6px; display: flex; gap: 8px 16px; flex-wrap: wrap; color: var(--label-2); font-size: 11px; }
+.approval-meta b { color: var(--label); font-weight: 600; }
+.approval-actions { display: flex; gap: 8px; }
+.source-tag { display: inline-flex; align-items: center; padding: 2px 7px; border-radius: 6px; background: var(--blue-soft); color: var(--blue); font-size: 10px; font-weight: 600; }
+.log-list { padding: 6px 16px 12px; }
+.log-row { display: grid; grid-template-columns: 92px 18px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 12px 0; font-size: 12px; }
+.log-row + .log-row { border-top: 1px solid var(--separator); }
+.log-time { color: var(--label-2); font-variant-numeric: tabular-nums; }
+.log-mark { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+.log-text b { font-weight: 600; }
+.log-text span { color: var(--label-2); }
+
+.placeholder-card { padding: 36px; text-align: center; }
+.placeholder-icon {
+  width: 44px; height: 44px; margin: 0 auto 12px;
+  display: grid; place-items: center;
+  border-radius: 14px; background: var(--accent-soft); color: var(--accent);
+}
+.placeholder-icon svg { width: 21px; height: 21px; }
+.placeholder-card h2 { margin: 0 0 6px; font-size: 16px; }
+.placeholder-card p { margin: 0 auto 16px; max-width: 460px; color: var(--label-2); font-size: 13px; }
+
+/* ---------------- 弹窗 ---------------- */
+dialog.modal {
+  width: min(520px, calc(100vw - 32px));
+  padding: 0;
+  border: 1px solid var(--separator);
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface);
+  color: var(--label);
+  box-shadow: var(--shadow-popover);
+}
+dialog.modal::backdrop { background: rgba(0, 0, 0, 0.32); }
+.modal-head { padding: 18px 20px 12px; border-bottom: 1px solid var(--separator); }
+.modal-head h2 { margin: 0 0 3px; font-size: 16px; }
+.modal-head p { margin: 0; color: var(--label-2); font-size: 12px; }
+.modal-body { padding: 18px 20px; display: grid; gap: 14px; }
+.field label { display: block; margin-bottom: 5px; font-size: 12px; font-weight: 600; }
+.field input, .field select {
+  width: 100%; min-height: 36px; padding: 0 10px;
+  border: 1px solid var(--separator-strong); border-radius: 9px;
+  background: var(--bg-surface); color: var(--label); font-size: 13px;
+}
+.modal-actions {
+  display: flex; justify-content: flex-end; gap: 8px;
+  padding: 14px 20px 18px; border-top: 1px solid var(--separator);
+}
+.toast {
+  position: fixed; right: 24px; bottom: 24px; z-index: 100;
+  max-width: min(360px, calc(100vw - 32px));
+  padding: 12px 16px;
+  border: 1px solid var(--separator); border-radius: var(--radius-md);
+  background: var(--bg-surface); color: var(--label);
+  box-shadow: var(--shadow-popover); font-size: 12px;
+  opacity: 0; transform: translateY(8px); pointer-events: none;
+  transition: opacity 0.2s ease, transform 0.2s var(--ease);
+}
+.toast.is-visible { opacity: 1; transform: none; }
+
+.mobile-tabbar { display: none; }
+.visually-hidden {
+  position: absolute !important;
+  width: 1px; height: 1px;
+  padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0, 0, 0, 0);
+  white-space: nowrap; border: 0;
+}
+
+/* ---------------- 窄屏 ---------------- */
+@media (max-width: 900px) { .preview-bar { display: none; } }
+@media (max-width: 900px), body.is-narrow {
+  body { background: var(--bg-app); }
+  .app-frame { padding: 0; margin: 0; max-width: none; }
+  .app-shell { display: block; height: auto; min-height: 100vh; border: 0; border-radius: 0; box-shadow: none; }
+  .sidebar { display: none; }
+  .main { display: block; }
+  .content { display: block; overflow: visible; }
+  .toolbar { min-height: 56px; padding: 0 14px; }
+  .toolbar-breadcrumb, .toolbar-search, .user-name { display: none; }
+  .content { padding: 20px 16px 96px; }
+  .page-head { align-items: flex-start; flex-direction: column; gap: 8px; }
+  .task-grid, .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .lower-grid { grid-template-columns: 1fr; }
+  .approval-item { grid-template-columns: 1fr; }
+  .approval-actions { justify-content: flex-start; }
+  .mobile-tabbar {
+    position: fixed; left: 50%; bottom: calc(10px + env(safe-area-inset-bottom));
+    transform: translateX(-50%); z-index: 30;
+    display: flex; gap: 4px;
+    width: min(94vw, 440px); padding: 5px;
+    border: 1px solid var(--separator); border-radius: 18px;
+    background: var(--bg-surface); box-shadow: var(--shadow-popover);
+  }
+  .mobile-tab {
+    flex: 1; min-width: 44px; min-height: 44px;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+    border: 0; border-radius: 13px; background: transparent;
+    color: var(--label-2); font-size: 10px; cursor: pointer;
+  }
+  .mobile-tab svg { width: 20px; height: 20px; }
+  .mobile-tab[aria-current="page"] { background: var(--accent-soft); color: var(--accent); }
+}
+@media (max-width: 560px), body.is-narrow {
+  .toolbar .btn--primary span { display: none; }
+  .toolbar .btn--primary { width: 36px; padding: 0; }
+  .task-grid, .kpi-grid { grid-template-columns: 1fr; }
+  .table-toolbar .spacer { display: none; }
+  .table-search { width: 100%; }
+  .select-wrap, .popover-wrap { flex: 1; }
+  .select-wrap select, .popover-wrap .btn { width: 100%; }
+  .log-row { grid-template-columns: 78px 12px minmax(0, 1fr); }
+  .log-row > :last-child { display: none; }
+}
+
+/* ---------------- 辅助功能偏好 ---------------- */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+}
+@media (prefers-contrast: more) {
+  :root { --separator: rgba(60, 60, 67, 0.4); --separator-strong: rgba(60, 60, 67, 0.6); }
+}
+</style>
+</head>
+<body>
+<svg width="0" height="0" aria-hidden="true" style="position:absolute">
+  <symbol id="i-grid" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></symbol>
+  <symbol id="i-swap" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h13M13 4l4 4-4 4M20 16H7M11 12l-4 4 4 4"/></symbol>
+  <symbol id="i-box" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7l9-4 9 4v10l-9 4-9-4z"/><path d="M3 7l9 4 9-4M12 11v10"/></symbol>
+  <symbol id="i-server" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/></symbol>
+  <symbol id="i-key" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M17 6l2 2"/></symbol>
+  <symbol id="i-note" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M8 8h8M8 12h8M8 16h5"/></symbol>
+  <symbol id="i-tag" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 13l-7 7-9-9V4h7z"/><circle cx="8" cy="8" r="1.2"/></symbol>
+  <symbol id="i-audit" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 4v5c0 5-3.4 8.2-8 9-4.6-.8-8-4-8-9V7z"/><path d="M9 12l2 2 4-4"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06-2.83 2.83-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.55V21h-4v-.09a1.7 1.7 0 0 0-1.1-1.55 1.7 1.7 0 0 0-1.87.34l-.06.06L4.2 16.93l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.55-1H3v-4h.09A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.34-1.87L4.2 7.07 7.03 4.24l.06.06A1.7 1.7 0 0 0 8.96 4.6 1.7 1.7 0 0 0 10 3.05V3h4v.09A1.7 1.7 0 0 0 15.04 4.6a1.7 1.7 0 0 0 1.87-.34l.06-.06 2.83 2.83-.06.06A1.7 1.7 0 0 0 19.4 9a1.7 1.7 0 0 0 1.55 1H21v4h-.09A1.7 1.7 0 0 0 19.4 15z"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10 21h4"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 0 0-14-5L4 8M4 4v4h4M4 13a8 8 0 0 0 14 5l2-2M20 20v-4h-4"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="i-warning" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l9 16H3z"/><path d="M12 9v4M12 16h.01"/></symbol>
+  <symbol id="i-coin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M15 9.5c-.7-1-1.8-1.5-3-1.5-1.7 0-3 .9-3 2.2 0 3 6 1.3 6 4.3 0 1.3-1.3 2.5-3 2.5-1.4 0-2.6-.6-3.3-1.7M12 6v12"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M8 12l2.5 2.5L16 9"/></symbol>
+  <symbol id="i-export" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4M8 8l4-4 4 4M5 14v5h14v-5"/></symbol>
+  <symbol id="i-columns" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M15 4v16"/></symbol>
+  <symbol id="i-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></symbol>
+</svg>
+
+<div class="preview-bar">
+  <span class="preview-title">UI 预览 · 桌面端（macOS 风格）</span>
+  <span class="preview-note">预览控件不属于产品界面。点击左侧导航切换页面；表头、搜索、筛选、列显示和弹窗均可试。</span>
+  <div class="preview-controls" role="group" aria-label="预览选项">
+    <button class="preview-control" data-theme-choice="light" aria-pressed="true">浅色</button>
+    <button class="preview-control" data-theme-choice="dark" aria-pressed="false">深色</button>
+    <button class="preview-control" id="narrowToggle" aria-pressed="false">窄屏布局</button>
+  </div>
+</div>
+
+<div class="app-frame">
+  <div class="app-shell">
+    <aside class="sidebar" aria-label="主导航">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 7h14M5 12h9M5 17h11"/></svg>
+        </span>
+        <span>
+          <span class="brand-name">资产管理系统</span>
+          <span class="brand-sub">内网工作台</span>
+        </span>
+      </div>
+
+      <nav class="nav-group" aria-label="工作台">
+        <p class="nav-group-title">工作台</p>
+        <button class="nav-item" data-view="overview" data-title="资产总览" aria-current="page"><svg><use href="#i-grid"/></svg><span class="nav-label">资产总览</span></button>
+        <button class="nav-item" data-view="loans" data-title="领用归还"><svg><use href="#i-swap"/></svg><span class="nav-label">领用归还</span><span class="nav-badge">3</span></button>
+        <button class="nav-item" data-view="audit" data-title="操作审计"><svg><use href="#i-audit"/></svg><span class="nav-label">操作审计</span></button>
+      </nav>
+
+      <nav class="nav-group" aria-label="资产库">
+        <p class="nav-group-title">资产库</p>
+        <button class="nav-item" data-view="assets" data-title="办公设备"><svg><use href="#i-box"/></svg><span class="nav-label">办公设备</span></button>
+        <button class="nav-item" data-view="assets" data-title="网络设备"><svg><use href="#i-server"/></svg><span class="nav-label">网络设备</span></button>
+        <button class="nav-item" data-view="assets" data-title="服务器设备"><svg><use href="#i-server"/></svg><span class="nav-label">服务器设备</span></button>
+        <button class="nav-item" data-view="assets" data-title="软件资产"><svg><use href="#i-key"/></svg><span class="nav-label">软件资产</span></button>
+        <button class="nav-item" data-view="assets" data-title="虚拟资产"><svg><use href="#i-grid"/></svg><span class="nav-label">虚拟资产</span></button>
+      </nav>
+
+      <nav class="nav-group" aria-label="日常管理">
+        <p class="nav-group-title">日常管理</p>
+        <button class="nav-item" data-view="misc" data-title="键鼠登记"><svg><use href="#i-tag"/></svg><span class="nav-label">键鼠登记</span></button>
+        <button class="nav-item" data-view="misc" data-title="密码笔记"><svg><use href="#i-note"/></svg><span class="nav-label">密码笔记</span></button>
+        <button class="nav-item" data-view="misc" data-title="标签打印"><svg><use href="#i-tag"/></svg><span class="nav-label">标签打印</span></button>
+        <button class="nav-item" data-view="misc" data-title="系统设置"><svg><use href="#i-settings"/></svg><span class="nav-label">系统设置</span></button>
+      </nav>
+    </aside>
+
+    <div class="main">
+      <header class="toolbar">
+        <div class="toolbar-leading">
+          <span class="toolbar-title" id="toolbarTitle">资产总览</span>
+          <span class="toolbar-breadcrumb">资产管理 / <span id="toolbarCrumb">资产总览</span></span>
+        </div>
+        <span class="toolbar-spacer"></span>
+        <div class="toolbar-trailing">
+          <label class="toolbar-search">
+            <svg aria-hidden="true"><use href="#i-search"/></svg>
+            <input type="search" aria-label="全局搜索资产" placeholder="搜索资产、编号、序列号">
+          </label>
+          <button class="icon-btn" id="refreshBtn" aria-label="刷新数据" title="刷新数据"><svg><use href="#i-refresh"/></svg></button>
+          <button class="icon-btn" id="noticeBtn" aria-label="通知，3 条未读" title="通知"><svg><use href="#i-bell"/></svg><span class="icon-dot" aria-hidden="true"></span></button>
+          <button class="user-chip" id="userBtn" aria-label="管理员账户">
+            <span class="avatar" aria-hidden="true">管</span>
+            <span class="user-name">管理员</span>
+          </button>
+          <button class="btn btn--primary" id="openAsset"><svg aria-hidden="true"><use href="#i-plus"/></svg><span>登记资产</span></button>
+        </div>
+      </header>
+
+      <main class="content">
+        <!-- 资产总览 -->
+        <section class="view-section" data-view="overview">
+          <div class="page-head">
+            <div>
+              <h1>资产总览</h1>
+              <p>硬件、软件授权与虚拟资源统一台账，风险和待办优先呈现。</p>
+            </div>
+            <span class="page-meta">数据更新于 14:02 · 服务器模式</span>
+          </div>
+
+          <section class="card attention" aria-labelledby="attentionTitle">
+            <div class="section-head">
+              <h2 id="attentionTitle">需要你处理</h2>
+              <span class="section-hint">点击卡片直达对应台账</span>
+            </div>
+            <div class="task-grid">
+              <button class="task-item" data-jump="loans">
+                <span class="task-icon red"><svg aria-hidden="true"><use href="#i-warning"/></svg></span>
+                <span class="task-body"><span class="task-count">2<small>项</small></span><span class="task-label">逾期未还 · 待催还</span></span>
+                <span class="task-arrow" aria-hidden="true">›</span>
+              </button>
+              <button class="task-item" data-jump="loans-approval">
+                <span class="task-icon amber"><svg aria-hidden="true"><use href="#i-clock"/></svg></span>
+                <span class="task-body"><span class="task-count">3<small>条</small></span><span class="task-label">领用申请 · 待审批</span></span>
+                <span class="task-arrow" aria-hidden="true">›</span>
+              </button>
+              <button class="task-item" data-jump="loans">
+                <span class="task-icon blue"><svg aria-hidden="true"><use href="#i-clock"/></svg></span>
+                <span class="task-body"><span class="task-count">7<small>项</small></span><span class="task-label">即将到期 · 待确认</span></span>
+                <span class="task-arrow" aria-hidden="true">›</span>
+              </button>
+              <button class="task-item" data-jump="assets">
+                <span class="task-icon purple"><svg aria-hidden="true"><use href="#i-coin"/></svg></span>
+                <span class="task-body"><span class="task-count">4<small>项</small></span><span class="task-label">未来一年 · 待续费</span></span>
+                <span class="task-arrow" aria-hidden="true">›</span>
+              </button>
+            </div>
+          </section>
+
+          <div class="kpi-grid">
+            <section class="card kpi">
+              <div class="kpi-label">资产总数</div>
+              <div class="kpi-value">318<small>项</small></div>
+              <div class="kpi-note">办公 162 · 网络 73 · 服务器 48</div>
+              <button class="kpi-link" data-jump="assets">查看硬件台账</button>
+            </section>
+            <section class="card kpi">
+              <div class="kpi-label">硬件资产总值</div>
+              <div class="kpi-value">¥1,284,600</div>
+              <div class="kpi-note">软件许可 ¥286,400 · 虚拟年费 ¥96,800</div>
+              <button class="kpi-link" data-jump="assets">查看采购明细</button>
+            </section>
+            <section class="card kpi">
+              <div class="kpi-label">软件授权占用</div>
+              <div class="kpi-value">78<small>%</small></div>
+              <div class="kpi-track"><span style="width:78%"></span></div>
+              <div class="kpi-note">已用 218 / 280 个授权</div>
+            </section>
+            <section class="card kpi">
+              <div class="kpi-label">到期风险</div>
+              <div class="kpi-value">11<small>项</small></div>
+              <div class="kpi-note">软件 6 · 虚拟资源 5 · 30 天内到期</div>
+              <button class="kpi-link" data-jump="assets">查看到期资源</button>
+            </section>
+          </div>
+
+          <div class="lower-grid">
+            <section class="card panel" aria-labelledby="classTitle">
+              <div class="section-head"><h2 id="classTitle">资产类别构成</h2><span class="section-hint">按登记数量</span></div>
+              <div class="bar-row">
+                <div class="bar-label"><span class="bar-name"><i class="bar-swatch" style="background:#5746b8"></i>办公设备</span><span class="bar-value">162 项 · 51%</span></div>
+                <div class="bar-track"><span style="width:51%;background:#5746b8"></span></div>
+                <div class="bar-foot">采购金额 ¥642,300</div>
+              </div>
+              <div class="bar-row">
+                <div class="bar-label"><span class="bar-name"><i class="bar-swatch" style="background:#0b5cad"></i>网络设备</span><span class="bar-value">73 项 · 23%</span></div>
+                <div class="bar-track"><span style="width:23%;background:#0b5cad"></span></div>
+                <div class="bar-foot">采购金额 ¥318,900</div>
+              </div>
+              <div class="bar-row">
+                <div class="bar-label"><span class="bar-name"><i class="bar-swatch" style="background:#176f4e"></i>服务器设备</span><span class="bar-value">48 项 · 15%</span></div>
+                <div class="bar-track"><span style="width:15%;background:#176f4e"></span></div>
+                <div class="bar-foot">采购金额 ¥323,400</div>
+              </div>
+              <div class="bar-row">
+                <div class="bar-label"><span class="bar-name"><i class="bar-swatch" style="background:#8a5a00"></i>软件与虚拟资源</span><span class="bar-value">35 项 · 11%</span></div>
+                <div class="bar-track"><span style="width:11%;background:#8a5a00"></span></div>
+                <div class="bar-foot">年费合计 ¥383,200</div>
+              </div>
+            </section>
+
+            <section class="card panel" aria-labelledby="activityTitle">
+              <div class="section-head"><h2 id="activityTitle">最近动态</h2><button class="btn btn--plain" data-jump="audit">查看全部</button></div>
+              <div class="activity-row">
+                <span class="activity-icon"><svg aria-hidden="true"><use href="#i-swap"/></svg></span>
+                <span><span class="activity-title">谭萍归还了 ThinkPad X1 Carbon</span><span class="activity-sub">资产编号 ZC-2026-96346 · 序列号 PF3K9M2A</span></span>
+                <span class="activity-time">13:48</span>
+              </div>
+              <div class="activity-row">
+                <span class="activity-icon"><svg aria-hidden="true"><use href="#i-clock"/></svg></span>
+                <span><span class="activity-title">兰宏剑提交领用申请</span><span class="activity-sub">MacBook Pro 14" · 借期 7 天</span></span>
+                <span class="activity-time">11:26</span>
+              </div>
+              <div class="activity-row">
+                <span class="activity-icon"><svg aria-hidden="true"><use href="#i-check"/></svg></span>
+                <span><span class="activity-title">张寿云的领用申请已批准</span><span class="activity-sub">Dell Latitude 5440 · 借期 30 天</span></span>
+                <span class="activity-time">09:12</span>
+              </div>
+              <div class="activity-row">
+                <span class="activity-icon"><svg aria-hidden="true"><use href="#i-box"/></svg></span>
+                <span><span class="activity-title">新增办公设备 3 项</span><span class="activity-sub">登记人：管理员 · 资产编号 ZC-2026-96410 起</span></span>
+                <span class="activity-time">昨天</span>
+              </div>
+            </section>
+          </div>
+        </section>
+
+        <!-- 领用归还 -->
+        <section class="view-section" data-view="loans" hidden>
+          <div class="page-head">
+            <div>
+              <h1>领用归还</h1>
+              <p>管理借用状态、审批领用申请，并按操作记录查询历史日志。</p>
+            </div>
+            <span class="page-meta">共 318 项资产 · 24 项领用中</span>
+          </div>
+
+          <div class="tabs" role="tablist" aria-label="领用归还分页">
+            <button class="tab" role="tab" data-loantab="records" aria-selected="true" aria-controls="panelRecords">借用台账</button>
+            <button class="tab" role="tab" data-loantab="approval" aria-selected="false" aria-controls="panelApproval">领用审批<span class="tab-count">3</span></button>
+            <button class="tab" role="tab" data-loantab="logs" aria-selected="false" aria-controls="panelLogs">历史日志</button>
+          </div>
+
+          <div class="loan-panel" id="panelRecords" role="tabpanel">
+            <section class="card table-card">
+              <div class="table-toolbar">
+                <label class="table-search">
+                  <svg aria-hidden="true"><use href="#i-search"/></svg>
+                  <input id="loanSearch" type="search" aria-label="搜索借用台账" placeholder="搜索资产、编号、序列号或借用人">
+                  <button class="clear-btn" id="clearSearch" type="button" aria-label="清除搜索">×</button>
+                </label>
+                <label class="select-wrap">
+                  <span class="visually-hidden">借用状态筛选</span>
+                  <select id="loanFilter" aria-label="借用状态筛选">
+                    <option value="all">全部状态</option>
+                    <option value="on-loan">领用中</option>
+                    <option value="overdue">已逾期</option>
+                    <option value="available">可领用</option>
+                    <option value="repair">维修中</option>
+                  </select>
+                  <svg aria-hidden="true"><use href="#i-chevron"/></svg>
+                </label>
+                <span class="spacer"></span>
+                <div class="popover-wrap">
+                  <button class="btn btn--secondary" id="columnBtn" aria-expanded="false" aria-controls="columnPopover"><svg aria-hidden="true"><use href="#i-columns"/></svg>显示字段</button>
+                  <div class="popover" id="columnPopover" hidden>
+                    <h3>可选列</h3>
+                    <label class="check-row"><input type="checkbox" data-col-toggle="3" checked>设备型号</label>
+                    <label class="check-row"><input type="checkbox" data-col-toggle="4" checked>CPU 性能</label>
+                    <label class="check-row"><input type="checkbox" data-col-toggle="5" checked>借用人</label>
+                    <label class="check-row"><input type="checkbox" data-col-toggle="6" checked>预计归还</label>
+                  </div>
+                </div>
+                <button class="btn btn--secondary" id="exportBtn"><svg aria-hidden="true"><use href="#i-export"/></svg>导出日志</button>
+              </div>
+              <div class="table-scroll">
+                <table aria-label="资产借用台账">
+                  <thead>
+                    <tr>
+                      <th data-col="0"><button type="button">资产编号 ↕</button></th>
+                      <th data-col="1"><button type="button">资产名称 ↕</button></th>
+                      <th data-col="2"><button type="button">序列号 ↕</button></th>
+                      <th data-col="3"><button type="button">设备型号 ↕</button></th>
+                      <th data-col="4"><button type="button">CPU 性能 ↕</button></th>
+                      <th data-col="5"><button type="button">借用人 ↕</button></th>
+                      <th data-col="6"><button type="button">预计归还 ↕</button></th>
+                      <th data-col="7"><button type="button">状态 ↕</button></th>
+                      <th data-col="8">操作</th>
+                    </tr>
+                  </thead>
+                  <tbody id="loanRows">
+                    <tr data-status="overdue" data-search="zc-2026-96346 thinkpad x1 carbon pf3k9m2a lenovo 谭萍">
+                      <td data-col="0" class="cell-code">ZC-2026-96346</td>
+                      <td data-col="1" class="cell-strong">ThinkPad X1 Carbon</td>
+                      <td data-col="2" class="cell-code">PF3K9M2A</td>
+                      <td data-col="3">Lenovo X1 Gen 12</td><td data-col="4"><span class="cpu-score">23,480</span><span class="cpu-tier">高性能</span></td>
+                      <td data-col="5"><span class="person"><span class="avatar">谭</span>谭萍</span></td>
+                      <td data-col="6">12 月 09 日</td>
+                      <td data-col="7"><span class="status-pill overdue"><i class="glyph"></i>已逾期</span></td>
+                      <td data-col="8"><span class="row-actions"><button class="row-action" data-demo="归还">归还</button><button class="row-action plain" data-demo="查看详情">详情</button></span></td>
+                    </tr>
+                    <tr data-status="on-loan" data-search="zc-2026-96218 macbook pro 14 c02xa1b2jgh5 apple 兰宏剑">
+                      <td data-col="0" class="cell-code">ZC-2026-96218</td>
+                      <td data-col="1" class="cell-strong">MacBook Pro 14"</td>
+                      <td data-col="2" class="cell-code">C02XA1B2JGH5</td>
+                      <td data-col="3">Apple M4 Pro</td><td data-col="4"><span class="cpu-score">38,620</span><span class="cpu-tier">旗舰</span></td>
+                      <td data-col="5"><span class="person"><span class="avatar">兰</span>兰宏剑</span></td>
+                      <td data-col="6">12 月 17 日</td>
+                      <td data-col="7"><span class="status-pill on-loan"><i class="glyph"></i>领用中</span></td>
+                      <td data-col="8"><span class="row-actions"><button class="row-action" data-demo="归还">归还</button><button class="row-action plain" data-demo="查看详情">详情</button></span></td>
+                    </tr>
+                    <tr data-status="on-loan" data-search="zc-2026-96177 dell latitude 5440 5cgf3w2 李嘉靖">
+                      <td data-col="0" class="cell-code">ZC-2026-96177</td>
+                      <td data-col="1" class="cell-strong">Dell Latitude 5440</td>
+                      <td data-col="2" class="cell-code">5CGF3W2</td>
+                      <td data-col="3">Dell Latitude 5440</td><td data-col="4"><span class="cpu-score">15,240</span><span class="cpu-tier">良好</span></td>
+                      <td data-col="5"><span class="person"><span class="avatar">李</span>李嘉靖</span></td>
+                      <td data-col="6">12 月 15 日</td>
+                      <td data-col="7"><span class="status-pill on-loan"><i class="glyph"></i>领用中</span></td>
+                      <td data-col="8"><span class="row-actions"><button class="row-action" data-demo="归还">归还</button><button class="row-action plain" data-demo="查看详情">详情</button></span></td>
+                    </tr>
+                    <tr data-status="available" data-search="zc-2026-96410 hp elitebook 840 g10 无">
+                      <td data-col="0" class="cell-code">ZC-2026-96410</td>
+                      <td data-col="1" class="cell-strong">HP EliteBook 840 G10</td>
+                      <td data-col="2" class="cell-code">—</td>
+                      <td data-col="3">HP EliteBook 840</td><td data-col="4"><span class="cpu-score">18,760</span><span class="cpu-tier">良好</span></td>
+                      <td data-col="5" class="cell-muted">—</td>
+                      <td data-col="6" class="cell-muted">—</td>
+                      <td data-col="7"><span class="status-pill available"><i class="glyph"></i>可领用</span></td>
+                      <td data-col="8"><span class="row-actions"><button class="row-action" data-demo="领用">领用</button><button class="row-action plain" data-demo="查看详情">详情</button></span></td>
+                    </tr>
+                    <tr data-status="repair" data-search="zc-2026-95802 thinkpad t14 维修 无">
+                      <td data-col="0" class="cell-code">ZC-2026-95802</td>
+                      <td data-col="1" class="cell-strong">ThinkPad T14</td>
+                      <td data-col="2" class="cell-code">PF2N7Q8B</td>
+                      <td data-col="3">Lenovo T14 Gen 4</td><td data-col="4"><span class="cpu-score">12,910</span><span class="cpu-tier">良好</span></td>
+                      <td data-col="5" class="cell-muted">—</td>
+                      <td data-col="6" class="cell-muted">—</td>
+                      <td data-col="7"><span class="status-pill repair"><i class="glyph"></i>维修中</span></td>
+                      <td data-col="8"><span class="row-actions"><button class="row-action plain" data-demo="查看详情">详情</button></span></td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+              <div class="table-foot">
+                <span id="resultCount">显示 5 条 · 共 318 条</span>
+                <span class="page-dots" aria-label="分页"><button aria-current="true">1</button><button>2</button><button>3</button><button aria-label="下一页">›</button></span>
+              </div>
+            </section>
+          </div>
+
+          <div class="loan-panel" id="panelApproval" role="tabpanel" hidden>
+            <div class="approval-list">
+              <article class="approval-item">
+                <div>
+                  <div class="approval-title">MacBook Pro 14" · 兰宏剑</div>
+                  <div class="approval-meta"><span>资产编号 <b>ZC-2026-96218</b></span><span>序列号 <b>C02XA1B2JGH5</b></span><span>CPU <b>38,620 · 旗舰</b></span><span>借期 <b>7 天</b></span></div>
+                </div>
+                <div class="approval-actions"><button class="btn btn--secondary" data-demo="已拒绝申请">拒绝</button><button class="btn btn--secondary" data-demo="已批准申请">批准</button></div>
+              </article>
+              <article class="approval-item">
+                <div>
+                  <div class="approval-title">Dell Latitude 5440 · 张寿云 <span class="source-tag">飞书</span></div>
+                  <div class="approval-meta"><span>资产编号 <b>ZC-2026-96177</b></span><span>序列号 <b>5CGF3W2</b></span><span>CPU <b>15,240 · 良好</b></span><span>借期 <b>30 天</b></span></div>
+                </div>
+                <div class="approval-actions"><button class="btn btn--secondary" data-demo="已拒绝申请">拒绝</button><button class="btn btn--secondary" data-demo="已批准申请">批准</button></div>
+              </article>
+              <article class="approval-item">
+                <div>
+                  <div class="approval-title">HP EliteBook 840 G10 · 李嘉靖</div>
+                  <div class="approval-meta"><span>资产编号 <b>ZC-2026-96410</b></span><span>序列号 <b>待录入</b></span><span>CPU <b>18,760 · 良好</b></span><span>借期 <b>1 天</b></span></div>
+                </div>
+                <div class="approval-actions"><button class="btn btn--secondary" data-demo="已拒绝申请">拒绝</button><button class="btn btn--secondary" data-demo="已批准申请">批准</button></div>
+              </article>
+            </div>
+          </div>
+
+          <div class="loan-panel" id="panelLogs" role="tabpanel" hidden>
+            <section class="card table-card">
+              <div class="table-toolbar"><strong>最近操作</strong><span class="section-hint">仅展示预览数据</span></div>
+              <div class="log-list">
+                <div class="log-row"><span class="log-time">12 月 10 日 13:48</span><i class="log-mark"></i><span class="log-text"><b>谭萍</b> <span>归还了 ThinkPad X1 Carbon</span></span><span class="cell-code">ZC-2026-96346</span></div>
+                <div class="log-row"><span class="log-time">12 月 10 日 11:26</span><i class="log-mark"></i><span class="log-text"><b>兰宏剑</b> <span>提交 MacBook Pro 14" 领用申请</span></span><span class="cell-code">ZC-2026-96218</span></div>
+                <div class="log-row"><span class="log-time">12 月 10 日 09:12</span><i class="log-mark"></i><span class="log-text"><b>管理员</b> <span>批准了张寿云的领用申请</span></span><span class="cell-code">ZC-2026-96177</span></div>
+                <div class="log-row"><span class="log-time">12 月 09 日 18:00</span><i class="log-mark"></i><span class="log-text"><b>系统</b> <span>发送待还提醒给 2 名借用人</span></span><span class="cell-code">定时任务</span></div>
+              </div>
+            </section>
+          </div>
+        </section>
+
+        <!-- 其他页面占位 -->
+        <section class="view-section" data-view="assets" hidden>
+          <div class="page-head"><div><h1 id="placeholderTitle">资产台账</h1><p>该页面沿用同一套导航、工具栏和表格规范。</p></div></div>
+          <section class="card placeholder-card">
+            <span class="placeholder-icon"><svg aria-hidden="true"><use href="#i-box"/></svg></span>
+            <h2>此预览聚焦总览与领用归还</h2>
+            <p>其余资产库页面使用相同的分组导航、状态标签和宽表布局，避免每类资产各长一套样式。</p>
+            <button class="btn btn--secondary" data-jump="overview">返回资产总览</button>
+          </section>
+        </section>
+
+        <section class="view-section" data-view="audit" hidden>
+          <div class="page-head"><div><h1>操作审计</h1><p>按时间线查看资产登记、领用、归还和审批记录。</p></div></div>
+          <section class="card placeholder-card">
+            <span class="placeholder-icon"><svg aria-hidden="true"><use href="#i-audit"/></svg></span>
+            <h2>审计页采用时间线而非密集表格</h2>
+            <p>最近操作按时间倒序排列，筛选条件放在工具栏，减少横向滚动。</p>
+            <button class="btn btn--secondary" data-jump="overview">返回资产总览</button>
+          </section>
+        </section>
+
+        <section class="view-section" data-view="misc" hidden>
+          <div class="page-head"><div><h1 id="miscTitle">日常管理</h1><p>键鼠登记、密码笔记、标签打印与系统设置。</p></div></div>
+          <section class="card placeholder-card">
+            <span class="placeholder-icon"><svg aria-hidden="true"><use href="#i-settings"/></svg></span>
+            <h2>设置类页面使用分组列表</h2>
+            <p>左侧分组固定，右侧按主题展示卡片；开关和输入框保持系统语义色。</p>
+            <button class="btn btn--secondary" data-jump="overview">返回资产总览</button>
+          </section>
+        </section>
+      </main>
+    </div>
+
+    <nav class="mobile-tabbar" aria-label="移动端导航">
+      <button class="mobile-tab" data-view="overview" data-title="资产总览" aria-current="page"><svg aria-hidden="true"><use href="#i-grid"/></svg>总览</button>
+      <button class="mobile-tab" data-view="loans" data-title="领用归还"><svg aria-hidden="true"><use href="#i-swap"/></svg>领用</button>
+      <button class="mobile-tab" data-view="assets" data-title="办公设备"><svg aria-hidden="true"><use href="#i-box"/></svg>资产</button>
+      <button class="mobile-tab" data-view="audit" data-title="操作审计"><svg aria-hidden="true"><use href="#i-audit"/></svg>审计</button>
+      <button class="mobile-tab" data-view="misc" data-title="系统设置"><svg aria-hidden="true"><use href="#i-settings"/></svg>设置</button>
+    </nav>
+  </div>
+</div>
+
+<dialog class="modal" id="assetDialog" aria-labelledby="assetDialogTitle">
+  <form id="assetForm">
+    <div class="modal-head">
+      <h2 id="assetDialogTitle">登记资产</h2>
+      <p>录入必要信息后即可加入台账，序列号为选填项。</p>
+    </div>
+    <div class="modal-body">
+      <div class="field"><label for="assetName">资产名称</label><input id="assetName" name="assetName" required placeholder="例如：ThinkPad X1 Carbon"></div>
+      <div class="field"><label for="assetId">资产编号</label><input id="assetId" name="assetId" required placeholder="ZC-2026-00000"></div>
+      <div class="field"><label for="assetCategory">资产类别</label><select id="assetCategory" name="assetCategory"><option>办公设备</option><option>网络设备</option><option>服务器设备</option></select></div>
+      <div class="field"><label for="assetDate">采购日期</label><input id="assetDate" name="assetDate" type="date" required></div>
+    </div>
+    <div class="modal-actions">
+      <button type="button" class="btn btn--secondary" data-close-dialog>取消</button>
+      <button type="submit" class="btn btn--primary">登记资产</button>
+    </div>
+  </form>
+</dialog>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+(function () {
+  const $ = (sel, root) => (root || document).querySelector(sel);
+  const $$ = (sel, root) => Array.from((root || document).querySelectorAll(sel));
+  const toast = $('#toast');
+  let toastTimer;
+
+  function showToast(message) {
+    toast.textContent = message;
+    toast.classList.add('is-visible');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toast.classList.remove('is-visible'), 2600);
+  }
+
+  function showView(view, title, loanTab) {
+    const candidates = $$('.nav-item, .mobile-tab').filter((item) => item.dataset.view === view);
+    const fallback = candidates.find((item) => item.classList.contains('nav-item')) || candidates[0];
+    const resolvedTitle = title || fallback?.dataset.title || '资产管理';
+    $$('.view-section').forEach((section) => { section.hidden = section.dataset.view !== view; });
+    candidates.forEach((item) => {
+      if (item.dataset.title === resolvedTitle) item.setAttribute('aria-current', 'page');
+      else item.removeAttribute('aria-current');
+    });
+    const pageTitle = resolvedTitle;
+    $('#toolbarTitle').textContent = pageTitle;
+    $('#toolbarCrumb').textContent = pageTitle;
+    const asideTitle = $('#placeholderTitle'); if (asideTitle) asideTitle.textContent = pageTitle;
+    const miscTitle = $('#miscTitle'); if (miscTitle) miscTitle.textContent = pageTitle;
+    if (loanTab) selectLoanTab(loanTab);
+    $('.content').scrollTop = 0;
+  }
+
+  function selectLoanTab(name) {
+    $$('.tab').forEach((tab) => tab.setAttribute('aria-selected', String(tab.dataset.loantab === name)));
+    $$('.loan-panel').forEach((panel) => {
+      panel.hidden = panel.id !== 'panel' + name.charAt(0).toUpperCase() + name.slice(1);
+    });
+  }
+
+  $$('.nav-item, .mobile-tab').forEach((item) => {
+    item.addEventListener('click', () => showView(item.dataset.view, item.dataset.title));
+  });
+
+  $$('[data-jump]').forEach((item) => {
+    item.addEventListener('click', () => {
+      const target = item.dataset.jump;
+      if (target === 'loans-approval') showView('loans', '领用归还', 'approval');
+      else if (target === 'loans') showView('loans', '领用归还', 'records');
+      else showView(target, target === 'assets' ? '办公设备' : undefined);
+    });
+  });
+
+  $$('.tab').forEach((tab) => tab.addEventListener('click', () => selectLoanTab(tab.dataset.loantab)));
+
+  const search = $('#loanSearch');
+  const filter = $('#loanFilter');
+  const clear = $('#clearSearch');
+  const rows = $$('#loanRows tr');
+
+  function applyFilters() {
+    const q = search.value.trim().toLocaleLowerCase();
+    const status = filter.value;
+    let visible = 0;
+    rows.forEach((row) => {
+      const matchText = !q || row.dataset.search.toLocaleLowerCase().includes(q);
+      const matchStatus = status === 'all' || row.dataset.status === status;
+      row.hidden = !(matchText && matchStatus);
+      if (!row.hidden) visible += 1;
+    });
+    $('#resultCount').textContent = '显示 ' + visible + ' 条 · 共 318 条';
+    clear.classList.toggle('is-visible', Boolean(search.value));
+  }
+  search.addEventListener('input', applyFilters);
+  filter.addEventListener('change', applyFilters);
+  clear.addEventListener('click', () => { search.value = ''; applyFilters(); search.focus(); });
+
+  $$('input[data-col-toggle]').forEach((checkbox) => {
+    checkbox.addEventListener('change', () => {
+      const index = checkbox.dataset.colToggle;
+      $$('[data-col="' + index + '"]').forEach((cell) => { cell.hidden = !checkbox.checked; });
+    });
+  });
+
+  const columnBtn = $('#columnBtn');
+  const columnPopover = $('#columnPopover');
+  columnBtn.addEventListener('click', () => {
+    const open = columnPopover.hidden;
+    columnPopover.hidden = !open;
+    columnBtn.setAttribute('aria-expanded', String(open));
+  });
+  document.addEventListener('click', (event) => {
+    if (!columnPopover.hidden && !$('.popover-wrap').contains(event.target)) {
+      columnPopover.hidden = true;
+      columnBtn.setAttribute('aria-expanded', 'false');
+    }
+  });
+
+  const dialog = $('#assetDialog');
+  $('#openAsset').addEventListener('click', () => dialog.showModal());
+  $('[data-close-dialog]').addEventListener('click', () => dialog.close());
+  dialog.addEventListener('click', (event) => { if (event.target === dialog) dialog.close(); });
+  $('#assetForm').addEventListener('submit', (event) => {
+    event.preventDefault();
+    const name = $('#assetName').value.trim();
+    dialog.close();
+    event.target.reset();
+    showToast('已登记资产：' + name + '（预览演示）');
+  });
+
+  $('#refreshBtn').addEventListener('click', () => showToast('数据已刷新 · 14:02'));
+  $('#noticeBtn').addEventListener('click', () => showToast('有 3 条待处理通知'));
+  $('#userBtn').addEventListener('click', () => showToast('当前账户：管理员'));
+  $('#exportBtn').addEventListener('click', () => showToast('已生成日志导出任务（预览演示）'));
+  $$('[data-demo]').forEach((btn) => btn.addEventListener('click', () => showToast(btn.dataset.demo + '（预览演示）')));
+
+  $$('[data-theme-choice]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const choice = btn.dataset.themeChoice;
+      document.documentElement.dataset.previewTheme = choice;
+      $$('[data-theme-choice]').forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
+    });
+  });
+
+  const narrow = $('#narrowToggle');
+  narrow.addEventListener('click', () => {
+    const active = document.body.classList.toggle('is-narrow');
+    narrow.setAttribute('aria-pressed', String(active));
+  });
+})();
+</script>
+</body>
+</html>

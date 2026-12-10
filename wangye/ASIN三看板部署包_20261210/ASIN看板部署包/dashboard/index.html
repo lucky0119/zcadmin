@@ -1,0 +1,3403 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="icon" href="data:,">
+<title>SIF 关键词产品趋势看板</title>
+<script src="chart.umd.min.js"></script>
+<style>
+  :root {
+    --bg: #f5f7fa;
+    --panel: #ffffff;
+    --border: #e3e8ef;
+    --text: #1f2d3d;
+    --muted: #7a869a;
+    --primary: #2b6cb0;
+    --primary-light: #ebf4ff;
+    --up: #d64545;
+    --down: #2f9e6e;
+    --shadow: 0 1px 4px rgba(16,42,77,.08);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+    background: var(--bg); color: var(--text);
+    font-size: 14px; line-height: 1.5;
+  }
+  .topbar {
+    background: var(--panel); border-bottom: 1px solid var(--border);
+    padding: 14px 24px; display: flex; align-items: center; gap: 16px;
+    position: sticky; top: 0; z-index: 20; box-shadow: var(--shadow);
+  }
+  .topbar h1 { font-size: 18px; font-weight: 600; }
+  .topbar .spacer { flex: 1; }
+  .meta-chip {
+    font-size: 12px; color: var(--muted); background: var(--bg);
+    padding: 5px 12px; border-radius: 16px; border: 1px solid var(--border);
+  }
+  .btn {
+    border: 1px solid var(--border); background: var(--panel); color: var(--text);
+    padding: 7px 14px; border-radius: 6px; cursor: pointer; font-size: 13px;
+    transition: .15s;
+  }
+  .btn:hover { border-color: var(--primary); color: var(--primary); }
+  .btn-primary { background: var(--primary); color: #fff; border-color: var(--primary); }
+  .btn-primary:hover { background: #245a94; color: #fff; }
+  .btn:disabled { opacity: .55; cursor: not-allowed; }
+  .wrap { max-width: 1440px; margin: 0 auto; padding: 20px 24px 60px; }
+  .controls {
+    display: flex; flex-wrap: wrap; gap: 14px; align-items: flex-end;
+    background: var(--panel); border: 1px solid var(--border);
+    border-radius: 10px; padding: 16px 18px; margin-bottom: 18px; box-shadow: var(--shadow);
+  }
+  .field { display: flex; flex-direction: column; gap: 5px; }
+  .field label { font-size: 12px; color: var(--muted); }
+  select, input[type=text] {
+    border: 1px solid var(--border); border-radius: 6px; padding: 7px 10px;
+    font-size: 13px; background: #fff; color: var(--text); min-width: 210px;
+  }
+  select:focus, input:focus { outline: none; border-color: var(--primary); }
+  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px,1fr)); gap: 14px; margin-bottom: 18px; }
+  .kpi {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
+    padding: 16px 18px; box-shadow: var(--shadow);
+  }
+  .kpi .label { font-size: 12px; color: var(--muted); }
+  .kpi .value { font-size: 26px; font-weight: 650; margin-top: 4px; }
+  .kpi .sub { font-size: 12px; color: var(--muted); margin-top: 4px; }
+  .panel {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
+    padding: 18px; margin-bottom: 18px; box-shadow: var(--shadow); scroll-margin-top: 76px;
+  }
+  .panel h2 { font-size: 15px; font-weight: 600; margin-bottom: 4px; }
+  .panel .hint { font-size: 12px; color: var(--muted); margin-bottom: 14px; }
+  .chart-box { position: relative; height: 380px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { padding: 9px 10px; text-align: left; border-bottom: 1px solid var(--border); }
+  th { color: var(--muted); font-weight: 500; font-size: 12px; background: #fafbfc; position: sticky; top: 0; }
+  tbody tr:hover { background: var(--primary-light); }
+  .thumb { width: 42px; height: 42px; object-fit: cover; border-radius: 6px; border: 1px solid var(--border); }
+  .asin-link { color: var(--primary); text-decoration: none; font-family: monospace; }
+  .asin-link:hover { text-decoration: underline; }
+  .bar-bg { background: #eef2f7; border-radius: 4px; height: 8px; width: 90px; display: inline-block; vertical-align: middle; margin-left: 6px; }
+  .bar-fill { background: var(--primary); height: 8px; border-radius: 4px; }
+  .delta-up { color: var(--up); font-weight: 600; }
+  .delta-down { color: var(--down); font-weight: 600; }
+  .tabs { display: flex; gap: 4px; margin-bottom: 14px; flex-wrap: wrap; }
+  .tab { padding: 6px 12px; border-radius: 6px; cursor: pointer; font-size: 13px; color: var(--muted); border: 1px solid transparent; }
+  .tab.active { background: var(--primary-light); color: var(--primary); border-color: #c6dcf5; font-weight: 600; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+  @media (max-width: 980px) { .grid2 { grid-template-columns: 1fr; } }
+  .search-box { display: flex; gap: 8px; }
+  .search-box input { min-width: 260px; }
+  .empty { text-align: center; color: var(--muted); padding: 40px; font-size: 13px; }
+  .loading { text-align: center; color: var(--muted); padding: 60px; }
+  .pill { display:inline-block; padding:2px 8px; border-radius:10px; font-size:11px; background:#eef2f7; color:var(--muted); }
+  .pill.hot { background:#fdecec; color:var(--up); }
+  .toast {
+    position: fixed; bottom: 24px; right: 24px; background: #1f2d3d; color: #fff;
+    padding: 12px 18px; border-radius: 8px; font-size: 13px; z-index: 50;
+    opacity: 0; transform: translateY(10px); transition: .25s; pointer-events: none;
+  }
+  .toast.show { opacity: 1; transform: translateY(0); }
+  .rank-chart { height: 300px; }
+  /* 产品自然流量板块 */
+  .picker-row { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; margin-bottom: 12px; }
+  .picker-row .field { flex: 1 1 320px; }
+  .picker-row select, .picker-row input[type=text] { width: 100%; min-width: 0; }
+  /* 自定义产品选择器：展示产品图片 + 品牌 */
+  .pcombo { position: relative; flex: 1 1 420px; min-width: 260px; }
+  .pcombo > label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 5px; }
+  .pcombo-trigger {
+    width: 100%; display: flex; align-items: center; gap: 10px; text-align: left;
+    background: #fff; border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px;
+    cursor: pointer; font-family: inherit; font-size: 13px; color: var(--text); min-height: 52px;
+  }
+  .pcombo-trigger:hover { border-color: var(--primary); }
+  .pcombo-trigger.open { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(43,108,176,.12); }
+  .pcombo-trigger img, .pcombo-trigger .ph {
+    width: 40px; height: 40px; object-fit: contain; border-radius: 5px;
+    border: 1px solid var(--border); background: #fff; flex: 0 0 40px;
+  }
+  .pcombo-trigger .cur { flex: 1; min-width: 0; }
+  .pcombo-trigger .cur b { display: block; font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pcombo-trigger .cur span { display: block; font-size: 11px; color: var(--muted); font-family: monospace; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pcombo-trigger .caret { color: #9aa7b8; font-size: 11px; }
+  .pcombo-pop {
+    display: none; position: absolute; z-index: 70; left: 0; right: 0; top: calc(100% + 6px);
+    background: #fff; border: 1px solid var(--border); border-radius: 10px;
+    box-shadow: 0 14px 34px rgba(15,35,60,.18); overflow: hidden;
+  }
+  .pcombo-pop.open { display: block; }
+  .pcombo-pop .psearch { padding: 8px; border-bottom: 1px solid var(--border); }
+  .pcombo-pop .psearch input { width: 100%; min-width: 0; }
+  .pcombo-list { max-height: 340px; overflow: auto; padding: 6px; }
+  .pitem { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 7px; cursor: pointer; }
+  .pitem:hover { background: #f2f7fc; }
+  .pitem.on { background: var(--primary-light); }
+  .pitem img, .pitem .ph {
+    width: 44px; height: 44px; object-fit: contain; border-radius: 5px;
+    border: 1px solid var(--border); background: #fff; flex: 0 0 44px;
+  }
+  .pitem .pi-txt { min-width: 0; flex: 1; }
+  .pitem .pi-brand { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pitem .pi-sub { font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pitem .pi-asin { font-size: 10px; color: #8b98a8; font-family: monospace; margin-top: 1px; }
+  .pitem .pi-chk { color: var(--primary); font-size: 12px; flex: 0 0 auto; }
+  .pcombo-empty { padding: 18px; text-align: center; color: var(--muted); font-size: 12px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; min-height: 30px; align-items: center; }
+  .chip img { width: 24px; height: 24px; object-fit: contain; border-radius: 4px; border: 1px solid var(--border); background: #fff; }
+  .chip .cbrand { font-family: -apple-system, "Segoe UI", sans-serif; font-weight: 600; max-width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tprod { display: flex; align-items: center; gap: 8px; }
+  .tprod img, .tprod .ph { width: 30px; height: 30px; object-fit: contain; border-radius: 4px; border: 1px solid var(--border); background: #fff; flex: 0 0 30px; }
+  .tprod b { font-size: 12px; }
+  .chip {
+    display: inline-flex; align-items: center; gap: 6px; background: var(--primary-light);
+    border: 1px solid #c6dcf5; color: var(--primary); border-radius: 16px;
+    padding: 4px 10px; font-size: 12px; font-family: monospace;
+  }
+  .chip .x { cursor: pointer; font-size: 15px; line-height: 1; color: #7a9ec4; }
+  .chip .x:hover { color: var(--up); }
+  .chip.hl { background: #fdecec; border-color: #f5c2c2; color: var(--up); }
+  .product-head { display: flex; gap: 14px; align-items: center; margin: 14px 0 6px; flex-wrap: wrap; }
+  .product-head img { width: 66px; height: 66px; object-fit: cover; border-radius: 8px; border: 1px solid var(--border); }
+  .product-head .ptitle { font-size: 14px; font-weight: 600; max-width: 720px; }
+  .product-head .psub { font-size: 12px; color: var(--muted); margin-top: 4px; }
+  .mini-stats { display: flex; flex-direction: column; gap: 10px; margin: 8px 0 2px; }
+  .stat-group { border-top: 1px dashed var(--border); padding-top: 8px; }
+  .sg-title { font-family: monospace; font-size: 12px; color: var(--primary); margin-bottom: 4px; }
+  .sg-items { display: flex; gap: 18px; flex-wrap: wrap; }
+  .mini-stat { font-size: 12px; color: var(--muted); }
+  .mini-stat b { display: block; font-size: 17px; color: var(--text); font-weight: 650; margin-top: 2px; }
+  .mini-stat b.up { color: var(--up); }
+  .mini-stat b.down { color: var(--down); }
+  .ptable td:nth-child(n+3), .ptable th:nth-child(n+3) { text-align: center; }
+  .ptable .nil { color: #b9c2cf; }
+  /* 带图片+品牌的自定义图例 */
+  .chart-split { display: flex; gap: 14px; height: 380px; }
+  .chart-main { flex: 1; min-width: 0; position: relative; }
+  .chart-legend {
+    width: 216px; flex: 0 0 216px; overflow-y: auto; max-height: 380px;
+    padding-right: 4px;
+  }
+  .legend-item {
+    display: flex; align-items: center; gap: 7px; padding: 5px 6px; border-radius: 6px;
+    cursor: pointer; font-size: 11px; line-height: 1.25;
+  }
+  .legend-item:hover { background: var(--bg); }
+  .legend-item.off { opacity: .38; }
+  .legend-swatch { width: 14px; height: 3px; border-radius: 2px; flex: 0 0 14px; }
+  .legend-item img { width: 26px; height: 26px; object-fit: cover; border-radius: 4px; border: 1px solid var(--border); flex: 0 0 26px; }
+  .legend-txt { min-width: 0; }
+  .legend-brand { font-size: 11px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .legend-asin { font-family: monospace; font-size: 10px; color: var(--muted); white-space: nowrap; }
+  .asin-brand { font-size: 10px; color: var(--muted); font-family: -apple-system, "Segoe UI", sans-serif; }
+  /* 悬停大图预览卡 */
+  .hover-card {
+    position: fixed; z-index: 400; width: 232px; background: #fff;
+    border: 1px solid var(--border); border-radius: 12px;
+    box-shadow: 0 16px 40px rgba(15, 35, 60, .22);
+    padding: 12px; pointer-events: none; opacity: 0; transform: translateY(6px);
+    transition: opacity .13s ease, transform .13s ease;
+  }
+  .hover-card.on { opacity: 1; transform: translateY(0); }
+  .hover-card .hc-img {
+    width: 100%; height: 196px; display: flex; align-items: center; justify-content: center;
+    background: #fff; border: 1px solid var(--border); border-radius: 9px; overflow: hidden;
+  }
+  .hover-card .hc-img img { max-width: 100%; max-height: 100%; object-fit: contain; }
+  .hover-card .hc-brand { font-size: 15px; font-weight: 700; margin-top: 10px; color: var(--text); }
+  .hover-card .hc-asin { font-family: monospace; font-size: 11px; color: var(--primary); margin-top: 2px; }
+  .hover-card .hc-title { font-size: 11px; color: #5a6b7d; margin-top: 7px; line-height: 1.45; max-height: 48px; overflow: hidden; }
+  .hover-card .hc-rank { margin-top: 8px; font-size: 11px; color: var(--muted); border-top: 1px dashed var(--border); padding-top: 7px; }
+  /* 加入监控面板 */
+  textarea { width: 100%; min-height: 92px; border: 1px solid var(--border); border-radius: 6px; padding: 9px 11px; font-size: 13px; font-family: inherit; color: var(--text); resize: vertical; }
+  textarea:focus { outline: none; border-color: var(--primary); }
+  .cache-summary { display: flex; gap: 12px; margin: 12px 0 8px; flex-wrap: wrap; }
+  .cache-badge { padding: 4px 10px; border-radius: 14px; font-size: 12px; }
+  .cache-badge.ok { background: #e8f7ef; color: var(--down); }
+  .cache-badge.need { background: #fdecec; color: var(--up); }
+  .item-list { max-height: 230px; overflow: auto; border: 1px solid var(--border); border-radius: 6px; }
+  .item-line { display: flex; gap: 10px; padding: 6px 10px; border-bottom: 1px solid var(--border); font-size: 12px; align-items: center; flex-wrap: wrap; }
+  .item-line:last-child { border-bottom: none; }
+  .item-line .tag { font-size: 10px; padding: 1px 6px; border-radius: 8px; background: #eef2f7; color: var(--muted); }
+  .item-line .hit { color: var(--down); }
+  .item-line .miss { color: var(--up); }
+  .cache-next { font-size: 12px; color: var(--muted); margin-top: 8px; padding: 8px 10px; background: #f7fafc; border: 1px dashed var(--border); border-radius: 6px; }
+  .group-card { border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; margin-bottom: 8px; }
+  .group-card .gname { font-weight: 600; font-size: 13px; }
+  .group-card .gmeta { font-size: 11px; color: var(--muted); margin-top: 2px; }
+  .group-card .gitems { font-size: 11px; color: var(--muted); margin-top: 6px; word-break: break-all; }
+  /* 看板管理 */
+  .board-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
+  .board-chip {
+    display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border-radius: 8px;
+    border: 1px solid var(--border); background: var(--panel); cursor: pointer; font-size: 13px;
+    box-shadow: var(--shadow); color: var(--text); user-select: none;
+  }
+  .board-chip:hover { border-color: var(--primary); }
+  .board-chip.active { background: var(--primary); color: #fff; border-color: var(--primary); }
+  .board-chip .bd-name { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .board-chip .bd-del { font-size: 15px; line-height: 1; opacity: .6; margin-left: 2px; }
+  .board-chip .bd-del:hover { opacity: 1; color: var(--up); }
+  .board-chip.active .bd-del:hover { color: #ffe3e3; }
+  .board-chip input { border: 1px solid var(--primary); border-radius: 4px; padding: 2px 6px; font-size: 13px; width: 120px; color: var(--text); }
+  .board-add {
+    border: 1px dashed var(--primary); color: var(--primary); background: transparent;
+    padding: 7px 12px; border-radius: 8px; cursor: pointer; font-size: 13px;
+  }
+  .board-add:hover { background: var(--primary-light); }
+  .board-rename {
+    border: 1px solid var(--border); color: var(--muted); background: var(--panel);
+    padding: 7px 10px; border-radius: 8px; cursor: pointer; font-size: 12px;
+  }
+  .board-rename:hover { border-color: var(--primary); color: var(--primary); }
+  /* 建板流程条 */
+  .flow-bar {
+    display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+    background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
+    padding: 9px 14px; margin-bottom: 16px; box-shadow: var(--shadow); font-size: 12px;
+  }
+  .flow-step {
+    display: inline-flex; align-items: center; gap: 6px; cursor: pointer;
+    color: var(--muted); padding: 2px 2px; border-radius: 6px;
+  }
+  .flow-step:hover { color: var(--primary); }
+  .flow-step .dot {
+    width: 18px; height: 18px; border-radius: 50%; border: 1px solid var(--border);
+    display: inline-flex; align-items: center; justify-content: center;
+    font-size: 11px; background: #fff; color: var(--muted); flex: none;
+  }
+  .flow-step.done { color: var(--text); }
+  .flow-step.done .dot { background: var(--down); border-color: var(--down); color: #fff; }
+  .flow-step.current { color: var(--primary); font-weight: 600; }
+  .flow-step.current .dot { background: var(--primary); border-color: var(--primary); color: #fff; }
+  .flow-sep { color: #cbd5e1; }
+  .flow-bar .spacer { flex: 1; min-width: 12px; }
+  .flow-note { color: var(--muted); }
+  .flow-note b { color: var(--text); font-weight: 600; }
+  .flow-subhint { font-size:12px; color:var(--muted); margin:-8px 0 16px; line-height:1.5; }
+  .flow-subhint b { color:var(--text); font-weight:600; }
+  .flow-bar .btn { font-size: 12px; padding: 6px 12px; }
+  .flow-tag { font-size: 11px; color: var(--muted); border: 1px dashed var(--border); border-radius: 10px; padding: 1px 8px; }
+  .flow-tag.pend { color: #b7791f; border-color: #f0d39a; background: #fffaf0; }
+  /* 网页取数任务 */
+  .wf-group { border:1px solid var(--border); border-radius:10px; padding:9px 12px; margin-bottom:8px; background:var(--card); }
+  .wf-kw { font-weight:600; font-size:13px; margin-bottom:7px; }
+  .wf-links { display:flex; flex-wrap:wrap; gap:7px; }
+  .wf-row { display:inline-flex; align-items:center; gap:4px; border:1px solid var(--border); border-radius:8px; padding:2px 3px 2px 8px; }
+  .wf-link { color:var(--primary); text-decoration:none; font-size:12px; padding:2px 4px; }
+  .wf-link:hover { text-decoration:underline; }
+  .wf-import { font-size:11px; padding:2px 8px; border:1px solid var(--primary); color:#fff; background:var(--primary); border-radius:6px; cursor:pointer; }
+  .wf-import:hover { opacity:.85; }
+  .wf-import:disabled { opacity:.5; cursor:default; }
+  /* 自动取数状态 */
+  .af-box { border:1px solid var(--line); border-radius:8px; padding:12px 14px; background:var(--soft); }
+  .af-head { display:flex; align-items:center; gap:10px; font-size:13px; margin-bottom:8px; }
+  .af-badge { font-size:11px; padding:2px 9px; border-radius:10px; font-weight:600; }
+  .af-badge.running { background:#e7f0ff; color:#2563eb; }
+  .af-badge.done { background:#e7f6ec; color:#1a7f43; }
+  .af-badge.error { background:#fdeaea; color:#c0392b; }
+  .af-badge.idle { background:#eef2f7; color:var(--muted); }
+  .af-bar { height:7px; background:#e4e9f0; border-radius:5px; overflow:hidden; margin:6px 0; }
+  .af-bar > i { display:block; height:100%; background:linear-gradient(90deg,#3b82f6,#2563eb); border-radius:5px; transition:width .3s; }
+  .af-bar.done > i { background:linear-gradient(90deg,#34d399,#16a34a); }
+  .af-meta { font-size:12px; color:var(--muted); }
+  .af-log { margin-top:8px; max-height:150px; overflow:auto; font:11.5px/1.7 ui-monospace,Menlo,Consolas,monospace; color:var(--muted); }
+  .af-log div { padding:1px 0; }
+  .spinner { display:inline-block; width:11px; height:11px; border:2px solid #93c5fd; border-top-color:#2563eb; border-radius:50%; animation:spin .8s linear infinite; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+  /* 关键词库 */
+  .kwlib-mode { font-size:11px; font-weight:500; color:var(--primary); background:#e7f0ff; border-radius:10px; padding:2px 9px; margin-left:8px; vertical-align:middle; }
+  .kwlib-add-row { display:flex; gap:8px; align-items:flex-start; margin:12px 0 4px; }
+  .kwlib-add-row textarea { flex:1 1 auto; min-width:0; font-size:13px; line-height:1.5; padding:7px 10px; border:1px solid var(--border); border-radius:6px; font-family:inherit; resize:none; }
+  .kwlib-add-row .btn { font-size:12.5px; padding:6px 14px; white-space:nowrap; }
+  .cat-add { display:inline-flex; gap:6px; align-items:center; margin-left:6px; }
+  .cat-add input { width:140px; font-size:11.5px; padding:4px 8px; border:1px dashed var(--border); border-radius:6px; font-family:inherit; }
+  .cat-add input:focus { border-style:solid; outline:none; border-color:var(--primary); }
+  .cat-add .btn { font-size:11px; padding:3px 9px; }
+  .kwlib-stat { font-size: 12px; color: var(--muted); margin: 14px 0 8px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+  .kwlib-stat b { color: var(--primary); font-weight: 600; }
+  .kwlib-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  .kwlib-table th { text-align: left; color: var(--muted); font-weight: 500; padding: 7px 10px; border-bottom: 1px solid var(--line); background: var(--soft); }
+  .kwlib-table td { padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+  .kwlib-table tr:last-child td { border-bottom: none; }
+  .kwlib-table tr:hover td { background: #fafbfd; }
+  .kwlib-kw { font-weight: 600; color: var(--text); }
+  .kwlib-tag { display: inline-block; font-size: 10.5px; padding: 1px 7px; border-radius: 10px; margin-left: 6px; font-weight: 500; }
+  .kwlib-tag.cached { background: #e7f6ec; color: #1a7f43; }
+  .kwlib-tag.pending { background: #fff4e5; color: #b7791f; }
+  .kwlib-tag.fetching { background: #e7f0ff; color: #2563eb; }
+  .kwlib-tag.queued { background: #eef2ff; color: #4c51bf; }
+  .kwlib-tag .spinner { width:10px; height:10px; border-width:1.5px; vertical-align:-1px; margin-right:2px; }
+  .kwlib-boards { color: var(--muted); font-size: 11.5px; }
+  .kwlib-del { border: 1px solid var(--line); background: #fff; color: #c0392b; border-radius: 5px; padding: 3px 9px; font-size: 11.5px; cursor: pointer; }
+  .kwlib-del:hover { border-color: #c0392b; background: #fff5f5; }
+  /* 分类管理 */
+  .cat-chips { display:flex; flex-wrap:wrap; gap:7px; align-items:center; margin:10px 0 4px; }
+  .cat-chip { display:inline-flex; align-items:center; gap:6px; border:1px solid var(--border); border-radius:16px; padding:3px 6px 3px 11px; background:#fff; font-size:12px; }
+  .cat-chip .cat-dot { width:8px; height:8px; border-radius:50%; flex:none; }
+  .cat-chip .cat-count { color:var(--muted); font-size:11px; }
+  .cat-chip .cat-x { border:none; background:none; color:#c0392b; cursor:pointer; font-size:14px; line-height:1; padding:0 2px; }
+  .cat-chip .cat-x:hover { color:#e53e3e; }
+  .cat-empty { font-size:12px; color:var(--muted); }
+  .cat-select { font-size:11.5px; padding:2px 6px; border:1px solid var(--border); border-radius:5px; background:#fff; font-family:inherit; max-width:150px; }
+  .kwlib-tag-cat { display:inline-block; font-size:10.5px; padding:1px 7px; border-radius:10px; margin-left:6px; font-weight:500; background:#eef2ff; color:#4c51bf; }
+  .agg-banner { margin:0 0 14px; padding:9px 14px; border-radius:9px; background:linear-gradient(90deg,#eef4ff,#f7faff); border:1px solid #c7d9fb; font-size:12.5px; color:#21458a; }
+  .agg-banner b { color:#1a3f86; }
+  .agg-banner .agg-clear { float:right; cursor:pointer; color:#4666ad; font-size:12px; border:1px solid #b9cdf5; background:#fff; border-radius:6px; padding:2px 9px; }
+  .agg-banner .agg-clear:hover { background:#eef4ff; }
+  .topbar h1 .board-name-label { color: var(--primary); font-weight: 600; }
+  /* 竞争格局矩阵 */
+  .matrix-toolbar { display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; margin-bottom: 12px; }
+  .matrix-toolbar select { min-width: 200px; }
+  .matrix-toolbar #selMatrixCategory, .matrix-toolbar #selDetailCategory { min-width: 160px; }
+  .matrix-toolbar #selMatrixKeyword, .matrix-toolbar #selDetailKeyword { min-width: 270px; }
+  .matrix-toolbar .mode-hint { font-size: 12px; color: var(--muted); margin-bottom: 8px; }
+  .matrix-top {
+    display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px;
+    padding: 2px 2px 10px; margin-bottom: 10px;
+    border-bottom: 1px dashed var(--border);
+  }
+  .top-asin {
+    min-width: 0; border: 1px solid var(--border); border-radius: 8px;
+    padding: 6px; cursor: pointer; text-align: center; background: #fff; transition: .15s;
+    position: relative;
+  }
+  .top-asin:hover { border-color: var(--primary); box-shadow: var(--shadow); }
+  .top-asin.active { border-color: var(--primary); background: var(--primary-light); box-shadow: 0 0 0 1px var(--primary) inset; }
+  .top-asin img { width: 100%; height: 76px; object-fit: contain; border-radius: 5px; background: #f5f7fa; padding: 2px; }
+  .top-asin .ta-rank {
+    position: absolute; left: 8px; top: 8px; background: rgba(31,45,61,.82); color: #fff;
+    font-size: 10px; line-height: 16px; min-width: 16px; height: 16px; border-radius: 8px; padding: 0 4px;
+  }
+  .top-asin .ta-asin { font-family: monospace; font-size: 9px; margin-top: 4px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .top-asin .ta-brand { font-size: 10px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .top-asin .ta-meta { font-size: 10px; color: #2563eb; font-weight: 600; margin-top: 1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .top-asin .ta-share { font-size: 10px; color: var(--up); font-weight: 600; margin-top: 1px; }
+  .matrix-wrap { overflow: auto; max-height: 660px; border: 1px solid var(--border); border-radius: 8px; }
+  .matrix-table { border-collapse: separate; border-spacing: 4px; width: 100%; min-width: 1050px; table-layout: fixed; }
+  .matrix-table th {
+    background: #1f2d3d; color: #fff; text-align: center; border-radius: 4px;
+    padding: 8px 4px; font-size: 12px; position: sticky; top: 0; z-index: 4;
+  }
+  .matrix-table th:first-child { width: 92px; }
+  .matrix-table td.month-cell {
+    background: #fafbfc; font-weight: 600; text-align: center; white-space: normal;
+    position: sticky; left: 0; z-index: 3;
+    box-shadow: 1px 0 0 var(--border); vertical-align: middle;
+    padding: 4px 5px;
+  }
+  /* 月份徽章：允许在 92px 列内折行，绝不溢出单元格 */
+  .month-badge {
+    display: inline-block; background: #2563eb; color: #fff; border-radius: 10px;
+    padding: 3px 8px; font-size: 10.5px; font-family: var(--mono, monospace);
+    white-space: normal; word-break: break-all; line-height: 1.35;
+    max-width: 100%; box-sizing: border-box;
+  }
+  .matrix-cell {
+    border-radius: 6px; padding: 5px 3px;
+    display: flex; flex-direction: column; align-items: center; justify-content: flex-start;
+    cursor: pointer; text-align: center; border: 1.5px solid var(--border);
+  }
+  .matrix-cell.same { box-shadow: 0 0 0 2.5px #1f2d3d; z-index: 2; position: relative; }
+  .matrix-cell img { width: 44px; height: 44px; object-fit: cover; border-radius: 5px; border: 1px solid rgba(0,0,0,.08); background: #fff; }
+  .matrix-cell .m-num { font-size: 9.5px; font-weight: 700; color: #222; font-family: var(--mono, monospace); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 2px; }
+  .matrix-cell .m-line { font-size: 9.5px; font-weight: 600; color: #2c3e50; font-family: var(--mono, monospace); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.5; }
+  .matrix-cell .m-price { font-size: 10px; font-weight: 700; color: #1a56a8; font-family: var(--mono, monospace); line-height: 1.5; }
+  .matrix-cell .m-share { font-size: 9.5px; font-weight: 600; color: #b0442e; font-family: var(--mono, monospace); line-height: 1.5; }
+  .matrix-cell.empty { cursor: default; background: #f7f9fb; }
+  /* 矩阵单产品视图 */
+  .single-matrix { width: 100%; }
+  .single-matrix th, .single-matrix td { text-align: center; }
+  .single-matrix td:first-child, .single-matrix th:first-child { text-align: left; }
+  .single-matrix .sm-prod { display: flex; align-items: center; gap: 8px; text-align: left; }
+  .single-matrix .sm-prod img { width: 40px; height: 40px; object-fit: cover; border-radius: 5px; border: 1px solid var(--border); }
+  .single-matrix .sm-prod .sm-brand { font-size: 11px; color: var(--muted); }
+  /* 竞争格局结论 */
+  .insight-head { display: flex; align-items: center; gap: 10px; }
+  .insight-head h2 { margin-bottom: 0; }
+  .insight-head h2 .board-name-label { color: var(--primary); font-weight: 600; }
+  .panel h2 .board-name-label { color: var(--primary); font-weight: 600; font-size: 14px; }
+  .insight-head .btn { margin-left: auto; font-size: 12px; padding: 5px 12px; }
+  .insight-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(168px, 1fr)); gap: 10px; margin: 14px 0; }
+  .insight-kpi { border: 1px solid var(--border); border-radius: 8px; padding: 10px 13px; background: #fafbfc; }
+  .insight-kpi .label { font-size: 11px; color: var(--muted); }
+  .insight-kpi .value { font-size: 21px; font-weight: 650; margin-top: 2px; line-height: 1.25; }
+  .insight-kpi .sub { font-size: 11px; color: var(--muted); margin-top: 2px; }
+  .insight-list { display: flex; flex-direction: column; gap: 9px; }
+  .insight-item {
+    display: flex; gap: 10px; align-items: flex-start;
+    border: 1px solid var(--border); border-left: 3px solid var(--primary);
+    border-radius: 6px; padding: 10px 14px; font-size: 13px; line-height: 1.75; background: #fff;
+  }
+  .insight-item .tag {
+    flex: 0 0 auto; font-size: 11px; font-weight: 600; padding: 1px 8px; border-radius: 10px;
+    background: var(--primary-light); color: var(--primary); margin-top: 3px; white-space: nowrap;
+  }
+  .insight-item.swap { border-left-color: #d98324; }
+  .insight-item.swap .tag { background: #fdf3e4; color: #b46b12; }
+  .insight-item.risk { border-left-color: var(--up); }
+  .insight-item.risk .tag { background: #fdecec; color: var(--up); }
+  .insight-item.chance { border-left-color: var(--down); }
+  .insight-item.chance .tag { background: #eaf7f1; color: #237a53; }
+  .insight-item b { font-weight: 650; }
+  .insight-item .up { color: var(--up); font-weight: 600; }
+  .insight-item .down { color: var(--down); font-weight: 600; }
+  .insight-item .mono { font-family: monospace; font-size: 12px; }
+  .insight-empty { color: var(--muted); font-size: 13px; padding: 10px 0; }
+</style>
+</head>
+<body>
+<div class="topbar">
+  <h1>SIF 关键词产品趋势看板<span class="board-name-label" id="boardNameLabel"></span></h1>
+  <span class="meta-chip" id="metaChip">加载中…</span>
+  <span class="spacer"></span>
+  <button class="btn" id="btnRecache" title="从服务端缓存重新载入页面">刷新页面</button>
+  <button class="btn" id="btnSync" title="检查最新月份并增量拉取，跳过已缓存数据">刷新最新数据</button>
+  <button class="btn" id="btnKwLib" title="管理已导入的关键词：新增 / 删除 / 查看归属看板">📚 关键词库</button>
+</div>
+
+<div class="wrap" id="app" style="display:none">
+
+  <div class="board-bar" id="boardBar"></div>
+  <div class="flow-bar" id="flowBar"></div>
+  <div class="flow-subhint" id="flowSub"></div>
+
+  <div class="panel" id="kwLibPanel" style="display:none">
+    <h2>关键词库管理 <span class="kwlib-mode">新增 / 移出关键词，自定义分类</span></h2>
+    <div class="kwlib-add-row">
+      <textarea id="inpQuickKw" rows="2" placeholder="输入关键词或 ASIN，多个用换行分隔；回车新增（自动加入本看板并监控拉取）"></textarea>
+      <button class="btn btn-primary" id="btnQuickAdd">新增</button>
+      <button class="btn" id="btnImportKwExcel" title="从 Excel/CSV 导入：第1列关键词，第2列分类（自动建分类并打标）">📥 导入 Excel</button>
+      <input type="file" id="fileKwExcel" accept=".xlsx,.xlsm,.csv,.txt" style="display:none" />
+      <button class="btn" id="btnKwLibClose">收起</button>
+    </div>
+    <div class="hint" id="kwImportHint" style="display:none"></div>
+    <div class="hint" style="color:var(--muted);font-size:12px;margin-top:2px">📥 导入 Excel：第 1 列关键词、第 2 列分类（支持 .xlsx/.csv，自动建分类并打标，无需表头）</div>
+    <div class="cat-chips" id="catChips"></div>
+    <div class="kwlib-stat" id="kwLibStat"></div>
+    <div id="kwLibList"></div>
+  </div>
+
+  <div class="controls">
+    <div class="field">
+      <label>分类</label>
+      <select id="selCategory"></select>
+    </div>
+    <div class="field">
+      <label>关键词（下钻）</label>
+      <select id="selKeyword"></select>
+    </div>
+    <div class="field">
+      <label>趋势指标</label>
+      <select id="selMetric">
+        <option value="organic">自然流量份额</option>
+        <option value="total">合计流量份额</option>
+        <option value="sp">SP广告份额</option>
+        <option value="orders">月销量</option>
+        <option value="reviews">评论数</option>
+        <option value="price">价格</option>
+      </select>
+    </div>
+    <div class="field">
+      <label>展示产品数</label>
+      <select id="selTop">
+        <option value="5">Top 5</option>
+        <option value="10" selected>Top 10</option>
+        <option value="20">Top 20</option>
+      </select>
+    </div>
+    <div class="field">
+      <label>ASIN 查询（跨关键词追踪）</label>
+      <div class="search-box">
+        <input type="text" id="inpAsin" placeholder="输入 ASIN，如 B0H2H79FHK">
+        <button class="btn btn-primary" id="btnAsin">查询</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="panel" id="autoFetchPanel" style="display:none">
+    <h2>数据拉取状态</h2>
+    <div class="hint">加入关键词后自动检查缓存并拉取缺失数据，无需手动操作。数据更新后本页自动刷新。拉取按「1 词 × 1 个月」为一项，通常几秒完成一项；一个词要拉多久 = 缺失月份数 × 每项耗时。</div>
+    <div id="afStatus" style="margin:10px 0"></div>
+    <div id="afLog" class="af-log"></div>
+  </div>
+
+  <div class="agg-banner" id="aggBanner" style="display:none"></div>
+  <div class="kpis" id="kpis"></div>
+
+  <div class="panel" id="trendPanel">
+    <h2>产品份额趋势</h2>
+    <div class="hint">按所选指标展示月度变化。右侧图例显示产品图片与品牌，点击可隐藏/显示某个 ASIN。</div>
+    <div class="chart-split">
+      <div class="chart-main"><canvas id="trendChart"></canvas></div>
+      <div class="chart-legend" id="trendLegend"></div>
+    </div>
+  </div>
+
+  <div class="panel" id="productPanel">
+    <h2>产品自然流量趋势</h2>
+    <div class="hint">在选择器中选择产品即展示该产品各关键词每月的自然流量份额；列表与图例均以产品图片 + 品牌呈现。点「加入对比」后才加入多个产品进行对比，未进入榜单的月份留空。</div>
+    <div class="picker-row">
+      <div class="pcombo">
+        <label>选择产品（可搜索 ASIN / 品牌 / 标题）</label>
+        <button type="button" class="pcombo-trigger" id="comboTrigger">
+          <span class="ph"></span>
+          <span class="cur"><b>请选择产品</b><span>按 ASIN / 品牌 / 标题搜索</span></span>
+          <span class="caret">▾</span>
+        </button>
+        <div class="pcombo-pop" id="comboPop">
+          <div class="psearch">
+            <input type="text" id="inpProductFilter" placeholder="搜索 ASIN / 品牌 / 标题，例如 B0H2H79FHK 或 Delamu">
+          </div>
+          <div class="pcombo-list" id="comboList"></div>
+        </div>
+        <select id="selProduct" style="display:none"></select>
+      </div>
+      <button class="btn btn-primary" id="btnAddProduct">加入对比</button>
+      <button class="btn" id="btnClearProducts">清空</button>
+    </div>
+    <div class="chips" id="productChips"></div>
+    <div id="productHead" class="product-head"></div>
+    <div class="mini-stats" id="productStats"></div>
+    <div class="chart-split" style="height:360px">
+      <div class="chart-main"><canvas id="productChart"></canvas></div>
+      <div class="chart-legend" id="productLegend"></div>
+    </div>
+    <div style="max-height:340px; overflow:auto; margin-top:16px">
+      <table class="ptable" id="productTable">
+        <thead><tr id="productTableHead"></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="grid2" id="concentrationGrid">
+    <div class="panel">
+      <h2>集中度变化</h2>
+      <div class="hint">Top1 / Top5 / Top20 自然流量份额合计</div>
+      <div class="chart-box" style="height:300px"><canvas id="concChart"></canvas></div>
+    </div>
+    <div class="panel">
+      <h2>关键词 Top5 集中度对比</h2>
+      <div class="hint">同一月份下各关键词 Top5 自然份额，观察竞争分散度</div>
+      <div class="chart-box" style="height:300px"><canvas id="kwChart"></canvas></div>
+    </div>
+  </div>
+
+  <div class="panel" id="matrixPanel">
+    <h2>竞争格局矩阵 · 按月份 · 排名位竞争格局</h2>
+    <div class="hint">每个月一行，TOP1–TOP10 每个排名一个色块：图片 + ASIN + 月销 + 价格 · 自然流量盘；同一产品颜色固定便于跨月追踪；点击任意格子可追踪该 ASIN。注：价格为 SIF 抓取时的实时售价（非历史月度价），同一产品各月显示相同价格属正常。</div>
+    <div class="matrix-toolbar">
+      <div class="field">
+        <label>分类</label>
+        <select id="selMatrixCategory"></select>
+      </div>
+      <div class="field">
+        <label>关键词（下钻）</label>
+        <select id="selMatrixKeyword"></select>
+      </div>
+      <button class="btn" id="btnMatrixAll" style="display:none">← 查看全部产品</button>
+      <div class="mode-hint" id="matrixModeHint">点击顶部产品卡片，可只展示该产品的数据</div>
+    </div>
+    <div class="matrix-top" id="matrixTopAsins"></div>
+    <div class="matrix-wrap" id="matrixWrap"><table class="matrix-table" id="competitionTable"></table></div>
+  </div>
+
+  <div class="panel" id="insightPanel">
+    <div class="insight-head">
+      <h2>竞争格局结论<span class="board-name-label" id="insightKwLabel"></span></h2>
+      <button class="btn" id="btnCopyInsight">复制结论</button>
+    </div>
+    <div class="hint" id="insightHint">按当前关键词的 Top10 自然流量份额自动生成，切换关键词或点击产品卡片会同步更新</div>
+    <div class="insight-kpis" id="insightKpis"></div>
+    <div class="insight-list" id="insightList"></div>
+  </div>
+
+  <div class="panel" id="detailPanel">
+    <h2>月度 Top20 明细<span class="board-name-label" id="detailKwLabel"></span></h2>
+    <div class="matrix-toolbar">
+      <div class="field">
+        <label>分类</label>
+        <select id="selDetailCategory"></select>
+      </div>
+      <div class="field">
+        <label>关键词（下钻）</label>
+        <select id="selDetailKeyword"></select>
+      </div>
+      <div class="mode-hint" id="detailHint">分类选汇总范围、关键词选单个词下钻；改完表格就地更新</div>
+    </div>
+    <div class="tabs" id="monthTabs"></div>
+    <div style="max-height:520px; overflow:auto">
+      <table id="detailTable">
+        <thead><tr>
+          <th>排名</th><th>图片</th><th>ASIN</th><th>自然份额</th><th>份额条</th>
+          <th>环比</th><th>SP份额</th><th>合计份额</th><th>价格</th><th>月销</th><th>评分</th><th>评论</th><th>模式</th>
+        </tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="panel" id="asinPanel" style="display:none">
+    <h2>ASIN 追踪：<span id="asinTitle" class="asin-link"></span>
+      <button class="btn" id="btnAsinToProduct" style="margin-left:12px;font-size:12px;padding:4px 10px">加入产品趋势</button>
+    </h2>
+    <div class="hint" id="asinSub"></div>
+    <div class="grid2">
+      <div>
+        <div class="chart-box rank-chart"><canvas id="asinRankChart"></canvas></div>
+      </div>
+      <div style="overflow:auto; max-height:320px">
+        <table id="asinTable">
+          <thead><tr><th>关键词</th><th>月份</th><th>排名</th><th>自然份额</th><th>合计份额</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+    <div id="asinImgBox" style="margin-top:14px"></div>
+  </div>
+
+</div>
+
+<div class="loading" id="loading">正在加载看板数据…</div>
+<div class="toast" id="toast"></div>
+<div class="hover-card" id="hoverCard"></div>
+
+<script>
+let DATA = null;
+let charts = {};
+let selectedProducts = [];       // 已加入对比的产品 ASIN
+let previewAsin = '';            // 下拉框当前选中、仅预览的产品 ASIN
+let productUserPicked = false;   // 用户是否手动选过产品（切换关键词时决定是否跟随）
+let currentAsin = '';            // 当前 ASIN 追踪对象
+const $ = (id) => document.getElementById(id);
+
+function toast(msg) {
+  const t = $('toast');
+  t.textContent = msg; t.classList.add('show');
+  setTimeout(() => t.classList.remove('show'), 2600);
+}
+
+function pct(v) { return (v == null ? 0 : v * 100).toFixed(2) + '%'; }
+// 月度价优先：monthly_price 是时间机器接口按该月日价众数聚合的真实月度售价；
+// price 是 competePattern 抓取时刻的实时售价（跨月相同），仅作回退。
+function priceOf(r) { return (r && (r.monthly_price > 0 ? r.monthly_price : r.price)) || 0; }
+function fmtPrice(r) { const p = priceOf(r); return p ? '$' + p.toFixed(2) : '—'; }
+function imgUrl(asin) {
+  const p = DATA.asins[asin];
+  return p && p.img ? p.img : '';
+}
+
+async function loadData(force) {
+  const url = 'dashboard_data.json' + (force ? '?t=' + Date.now() : '');
+  const r = await fetch(url, { cache: 'no-store' });
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  return await r.json();
+}
+
+// ---------- 多看板管理（每个看板独立配置，状态本地持久化） ----------
+const BOARD_KEY = 'sif_boards_v1';
+let boards = [];
+let activeBoardId = '';
+let applyingBoard = false;
+
+function uid() { return 'b' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
+function esc(s) { return String(s).replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c])); }
+// 伪关键词识别：文件路径 / 文件名等误输入不应进入词库，也不应触发取数任务
+function isBogusKeyword(k) {
+  const s = String(k == null ? '' : k).trim();
+  if (!s) return true;
+  const BS = String.fromCharCode(92);
+  if (s.indexOf(BS) >= 0) return true;
+  if (s.indexOf(':') === 1 && /^[A-Za-z]$/.test(s.charAt(0))) return true;
+  const low = s.toLowerCase();
+  if (['.xlsx','.xlsm','.xls','.csv','.txt','.json','.zip','.pdf','.png','.jpg','.jpeg','.js','.py'].some(e => low.endsWith(e))) return true;
+  return false;
+}
+function makeBoard(name) {
+  return { id: uid(), name: name || '看板', keyword: '', category: '', metric: 'organic', top: '10',
+    products: [], preview: '', productUserPicked: false, filter: '', month: '', asin: '',
+    kwList: [], flow: {} };
+}
+function loadBoards() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(BOARD_KEY) || 'null');
+    if (raw && Array.isArray(raw.boards) && raw.boards.length) {
+      boards = raw.boards;
+      activeBoardId = raw.activeBoardId && raw.boards.some(b => b.id === raw.activeBoardId)
+        ? raw.activeBoardId : raw.boards[0].id;
+      // 兼容旧数据：老看板没有 kwList 时视为关注当前全部关键词
+      const all = (DATA && DATA.meta && DATA.meta.keywords) || [];
+      boards.forEach(b => {
+        if (!Array.isArray(b.kwList)) b.kwList = all.slice();
+        if (!b.flow || typeof b.flow !== 'object') b.flow = {};
+        if (typeof b.category !== 'string') b.category = '';
+      });
+      return;
+    }
+  } catch (e) {}
+  boards = [makeBoard('默认看板')];
+  boards[0].kwList = ((DATA && DATA.meta && DATA.meta.keywords) || []).slice();
+  activeBoardId = boards[0].id;
+  saveBoards();
+}
+function saveBoards() {
+  try { localStorage.setItem(BOARD_KEY, JSON.stringify({ boards, activeBoardId })); } catch (e) {}
+}
+function activeBoard() { return boards.find(b => b.id === activeBoardId) || boards[0]; }
+
+// ---------- 关键词库：所有导入过的关键词，跨看板共享 ----------
+const KWLIB_KEY = 'sif_keyword_lib_v1';
+let keywordLib = [];   // 全局词库（所有导入过的关键词；各看板另有自己的 kwList）
+function loadKeywordLib() {
+  let lib = [];
+  try {
+    const raw = JSON.parse(localStorage.getItem(KWLIB_KEY) || 'null');
+    if (Array.isArray(raw)) lib = raw.filter(x => typeof x === 'string' && x.trim() && !isBogusKeyword(x));
+  } catch (e) {}
+  // 恢复合并：服务端已缓存的关键词 + 各看板绑定的关键词，防止词库被意外替换/丢失
+  const low = s => String(s).trim().toLowerCase();
+  ((DATA && DATA.meta && DATA.meta.keywords) || []).forEach(k => {
+    if (isBogusKeyword(k)) return;
+    if (!lib.some(x => low(x) === low(k))) lib.push(k);
+  });
+  boards.forEach(b => ((b && b.kwList) || []).forEach(k => {
+    if (isBogusKeyword(k)) return;
+    if (!lib.some(x => low(x) === low(k))) lib.push(k);
+  }));
+  keywordLib = lib;
+  saveKeywordLib();
+}
+function saveKeywordLib() {
+  try { localStorage.setItem(KWLIB_KEY, JSON.stringify(keywordLib)); } catch (e) {}
+}
+
+// 启动自愈：清掉历史误入词库的文件路径/文件名（各看板绑定 + 分类打标）
+function purgeBogusKeywords() {
+  let n = 0;
+  boards.forEach(b => {
+    if (!Array.isArray(b.kwList)) return;
+    const before = b.kwList.length;
+    b.kwList = b.kwList.filter(x => !isBogusKeyword(x));
+    n += before - b.kwList.length;
+    if (isBogusKeyword(b.keyword)) { b.keyword = ''; n++; }
+    if (isBogusKeyword(b.detailKeyword)) { b.detailKeyword = ''; n++; }
+  });
+  Object.keys(catScopes || {}).forEach(sid => {
+    const sc = catScopes[sid];
+    if (sc && sc.map && typeof sc.map === 'object') {
+      Object.keys(sc.map).forEach(k => { if (isBogusKeyword(k)) { delete sc.map[k]; n++; } });
+    }
+  });
+  if (n) { saveBoards(); saveCats(); }
+  return n;
+}
+
+// ---------- 关键词分类：按看板词库独立打标（每个看板一个作用域） ----------
+const CAT_KEY = 'sif_keyword_cats_v2';
+const CAT_KEY_V1 = 'sif_keyword_cats_v1';   // 旧版全局结构，仅用于迁移
+let catScopes = {};     // { [scopeId]: { categories: [], map: {kwLower: catName} } }
+const UNCAT = '未分类';
+const AGG_PREFIX = '__agg__:';   // 分类汇总虚拟关键词前缀：__agg__:<分类名>
+const AGG_ALL = '__agg__:__all__'; // 全部分类汇总
+function catKey(kw) { return String(kw || '').trim().toLowerCase(); }
+
+function ensureScope(id) {
+  if (!catScopes[id] || typeof catScopes[id] !== 'object') catScopes[id] = { categories: [], map: {} };
+  if (!Array.isArray(catScopes[id].categories)) catScopes[id].categories = [];
+  if (!catScopes[id].map || typeof catScopes[id].map !== 'object') catScopes[id].map = {};
+  return catScopes[id];
+}
+function loadCats() {
+  catScopes = {};
+  // v2：按词库作用域存储
+  try {
+    const raw = JSON.parse(localStorage.getItem(CAT_KEY) || 'null');
+    if (raw && raw.scopes && typeof raw.scopes === 'object') {
+      Object.keys(raw.scopes).forEach(id => {
+        const s = raw.scopes[id];
+        ensureScope(id);
+        catScopes[id].categories = Array.isArray(s.categories) ? s.categories.filter(x => typeof x === 'string' && x.trim()) : [];
+        catScopes[id].map = (s.map && typeof s.map === 'object') ? s.map : {};
+      });
+      return;
+    }
+  } catch (e) {}
+  // 迁移 v1（全局）→ v2：全局进 all 作用域；各看板词库用其绑定词的旧打标做种子
+  let old = null;
+  try { old = JSON.parse(localStorage.getItem(CAT_KEY_V1) || 'null'); } catch (e) {}
+  const base = ensureScope('all');
+  if (old && typeof old === 'object') {
+    base.categories = Array.isArray(old.categories) ? old.categories.filter(x => typeof x === 'string' && x.trim()) : [];
+    base.map = (old.map && typeof old.map === 'object') ? old.map : {};
+  }
+  boards.forEach(b => {
+    const s = ensureScope(b.id);
+    s.categories = base.categories.slice();
+    const m = {};
+    (b.kwList || []).forEach(k => { const kk = catKey(k); if (base.map[kk]) m[kk] = base.map[kk]; });
+    s.map = m;
+  });
+  saveCats();
+}
+function saveCats() {
+  try { localStorage.setItem(CAT_KEY, JSON.stringify({ scopes: catScopes })); } catch (e) {}
+}
+// 面板当前视图对应的作用域：词库只按看板独立，固定为当前看板自己的词库
+function catScopeIdPanel() {
+  return (activeBoard() && activeBoard().id) || 'all';
+}
+// 看板（筛选/汇总）对应的作用域：始终是该看板自己的词库
+function catScopeIdBoard(b) { return (b && b.id) || 'all'; }
+function catOfIn(scopeId, kw) { return ensureScope(scopeId).map[catKey(kw)] || ''; }   // '' 表示未分类
+function setCatOfIn(scopeId, kw, cat) {
+  const s = ensureScope(scopeId);
+  const k = catKey(kw);
+  if (!cat || cat === UNCAT) delete s.map[k];
+  else s.map[k] = cat;
+  if (cat && cat !== UNCAT && s.categories.indexOf(cat) < 0) s.categories.push(cat);
+  saveCats();
+}
+// 词库面板用（跟随当前视图作用域）
+function curCatOf(kw) { return catOfIn(catScopeIdPanel(), kw); }
+function curSetCatOf(kw, cat) { setCatOfIn(catScopeIdPanel(), kw, cat); }
+function curCategories() { return ensureScope(catScopeIdPanel()).categories; }
+function addCategory(name) {
+  name = String(name || '').trim();
+  const cats = curCategories();
+  if (!name || name === UNCAT) { toast('请输入有效的分类名'); return false; }
+  if (cats.some(c => c.toLowerCase() === name.toLowerCase())) { toast('该分类已存在'); return false; }
+  cats.push(name); saveCats(); return true;
+}
+function renameCategory(oldName, newName) {
+  newName = String(newName || '').trim();
+  const scopeId = catScopeIdPanel();
+  const s = ensureScope(scopeId);
+  if (!newName || newName === UNCAT) { toast('请输入有效的分类名'); return false; }
+  if (s.categories.some(c => c !== oldName && c.toLowerCase() === newName.toLowerCase())) { toast('该分类已存在'); return false; }
+  const i = s.categories.indexOf(oldName);
+  if (i >= 0) s.categories[i] = newName;
+  Object.keys(s.map).forEach(k => { if (s.map[k] === oldName) s.map[k] = newName; });
+  // 该作用域下的看板若选中了此分类聚合，同步改名
+  boards.forEach(b => {
+    if (catScopeIdBoard(b) === scopeId && b.category === oldName) b.category = newName;
+  });
+  saveCats(); saveBoards(); return true;
+}
+function deleteCategory(name) {
+  if (!confirm('删除分类「' + name + '」？仅影响当前词库：该词库下打此标的关键词会变为「未分类」（关键词本身不删除）。')) return;
+  const scopeId = catScopeIdPanel();
+  const s = ensureScope(scopeId);
+  s.categories = s.categories.filter(c => c !== name);
+  Object.keys(s.map).forEach(k => { if (s.map[k] === name) delete s.map[k]; });
+  boards.forEach(b => {
+    if (catScopeIdBoard(b) === scopeId && b.category === name) b.category = '';
+  });
+  saveCats(); saveBoards();
+  renderKeywordLib(); renderCategoryChips(); populateCategorySelect(); populateKeywordSelect(); renderAll(); renderFlowBar();
+  toast('分类已删除：' + name);
+}
+// 某作用域下某分类的关键词（作用域词库全集：all=全局词库；看板=该看板绑定词）
+function keywordsOfCategory(cat, scopeId) {
+  const sid = scopeId || catScopeIdBoard(activeBoard());
+  const universe = sid === 'all' ? keywordLib : (((boards.find(x => x.id === sid) || {}).kwList) || []);
+  if (!cat || cat === UNCAT) return universe.filter(k => !catOfIn(sid, k));
+  return universe.filter(k => catOfIn(sid, k) === cat);
+}
+
+function addToKeywordLib(kws) {
+  let added = 0;
+  (kws || []).forEach(k => {
+    const key = String(k).trim();
+    if (!key || isAsin(key) || isBogusKeyword(key)) return;
+    if (!keywordLib.some(x => x.toLowerCase() === key.toLowerCase())) { keywordLib.push(key); added++; }
+  });
+  if (added) saveKeywordLib();
+  return added;
+}
+function removeFromKeywordLib(kw) {
+  const idx = keywordLib.findIndex(x => x.toLowerCase() === String(kw).toLowerCase());
+  if (idx < 0) return;
+  if (!confirm('确定从关键词库删除「' + kw + '」？\n\n会同时从所有看板移除该关键词；服务端已缓存的数据保留，之后可重新加回。')) return;
+  keywordLib.splice(idx, 1);
+  saveKeywordLib();
+  Object.keys(catScopes).forEach(sid => { delete ensureScope(sid).map[catKey(kw)]; }); saveCats();
+  // 同步从所有看板移除
+  boards.forEach(b => { b.kwList = (b.kwList || []).filter(x => x.toLowerCase() !== String(kw).toLowerCase()); });
+  const b = activeBoard();
+  if (b && b.keyword === kw) {
+    const opts = keywordOptionsFor(b);
+    b.keyword = (opts.find(x => !isAggKw(x)) || opts[0]) || '';
+  }
+  saveBoards();
+  populateKeywordSelect();
+  renderBoardBar();
+  renderAll();
+  renderFlowBar();
+  renderKeywordLib();
+  toast('已从关键词库删除：' + kw);
+}
+function renderCategoryChips() {
+  const box = $('catChips');
+  if (!box) return;
+  // 分类按看板独立：只统计/管理当前看板词库的分类
+  const scopeCats = curCategories();
+  const viewList = kwLibViewList();
+  const counts = {};
+  viewList.forEach(k => { const c = curCatOf(k) || UNCAT; counts[c] = (counts[c] || 0) + 1; });
+  const uncatN = counts[UNCAT] || 0;
+  const chips = scopeCats.map((c, i) => {
+    const color = MATRIX_COLORS[i % MATRIX_COLORS.length];
+    return `<span class="cat-chip" data-cat="${esc(c)}"><span class="cat-dot" style="background:${esc(color)}"></span>${esc(c)}<span class="cat-count">${counts[c] || 0} 词</span><button class="cat-x" title="删除分类（仅当前词库）" data-del="${esc(c)}">×</button></span>`;
+  }).join('');
+  box.innerHTML = chips + `<span class="cat-chip" style="border-style:dashed"><span class="cat-dot" style="background:#cbd5e1"></span>${UNCAT}<span class="cat-count">${uncatN} 词</span></span>`
+    + `<span class="cat-add"><input type="text" id="inpNewCat" placeholder="新分类名，回车新建" maxlength="30"><button class="btn btn-primary" id="btnAddCat">＋ 新建分类</button></span>`
+    + (scopeCats.length ? '' : '<span class="cat-empty">还没有分类：输入名称新建，或在下方表格每行的分类下拉里选「＋ 新建分类…」</span>');
+  box.querySelectorAll('.cat-x[data-del]').forEach(btn => { btn.onclick = () => deleteCategory(btn.dataset.del); });
+  box.querySelectorAll('.cat-chip[data-cat]').forEach(chip => {
+    chip.ondblclick = e => {
+      if (e.target.classList.contains('cat-x')) return;
+      const old = chip.dataset.cat;
+      const val = prompt('重命名分类「' + old + '」为：（仅当前词库生效）', old);
+      if (val != null && val.trim() && val.trim() !== old) {
+        if (renameCategory(old, val)) { renderKeywordLib(); renderAll(); }
+      }
+    };
+  });
+  const addBtn = box.querySelector('#btnAddCat');
+  const addInp = box.querySelector('#inpNewCat');
+  if (addBtn && addInp) {
+    addBtn.onclick = () => { if (addCategory(addInp.value)) { addInp.value = ''; populateCategorySelect(); renderKeywordLib(); } };
+    addInp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); addBtn.click(); } };
+  }
+}
+function catOptions(selected) {
+  const opts = ['', UNCAT].concat(curCategories());
+  return opts.map(c => {
+    const val = c === UNCAT ? '' : c;
+    const label = c === '' ? '未分类' : c;
+    return `<option value="${esc(val)}"${val === (selected || '') ? ' selected' : ''}>${esc(label)}</option>`;
+  }).join('') + '<option value="__newcat__">＋ 新建分类…</option>';
+}
+
+// 词库只按看板独立：面板始终显示当前看板绑定的关键词
+function kwLibViewList() {
+  const b = activeBoard();
+  return (b && b.kwList) || [];
+}
+
+// 本看板视图：仅把关键词移出当前看板（全局词库保留，其他看板不受影响）
+function removeFromBoardKw(kw) {
+  const b = activeBoard();
+  if (!b) return;
+  if (!confirm('从看板「' + b.name + '」移出「' + kw + '」？\n\n仅从本看板词库移出，其他看板不受影响；需要时可重新加入。')) return;
+  b.kwList = (b.kwList || []).filter(x => x.toLowerCase() !== String(kw).toLowerCase());
+  if (b.keyword === kw) {
+    const opts = keywordOptionsFor(b);
+    b.keyword = (opts.find(x => !isAggKw(x)) || opts[0]) || '';
+  }
+  saveBoards();
+  populateKeywordSelect(); renderBoardBar(); renderAll(); renderFlowBar(); renderKeywordLib();
+  toast('已从看板「' + b.name + '」移出：' + kw);
+}
+
+function renderKeywordLib() {
+  const box = $('kwLibList');
+  if (!box) return;
+  if (typeof renderCategoryChips === 'function') renderCategoryChips();
+  // 词库只按看板独立：始终显示当前看板绑定的关键词
+  const bView = activeBoard();
+  const cached = (DATA && DATA.meta && DATA.meta.keywords) || [];
+  const cachedSet = cached.map(x => x.toLowerCase());
+  const list = kwLibViewList();
+  const cachedCount = list.filter(k => cachedSet.includes(k.toLowerCase())).length;
+  const stat = $('kwLibStat');
+  if (stat) stat.innerHTML = `看板「${esc((bView && bView.name) || '')}」词库：<b>${list.length}</b> 个关键词 · 已缓存 <b>${cachedCount}</b> 个 · 待取数 <b>${list.length - cachedCount}</b> 个`
+    + (curCategories().length ? ` · <b>${curCategories().length}</b> 个分类` : '')
+    + afProgressText();
+  if (!list.length) {
+    box.innerHTML = '<div class="hint">本看板还没有关键词：在上方输入关键词后回车新增（自动加入本看板并监控拉取）。</div>';
+    return;
+  }
+  box.innerHTML = `<table class="kwlib-table"><thead><tr>
+      <th style="width:56%">关键词</th><th style="width:30%">分类</th><th style="width:14%">操作</th>
+    </tr></thead><tbody>` + list.map(k => {
+    const s = kwFetchStatus(k);
+    const c = curCatOf(k);
+    return `<tr>
+      <td class="kwlib-kw">${esc(k)}<span class="kwlib-tag ${s.cls}" data-kw="${esc(k)}" title="${esc(s.detail || '')}">${s.cls === 'fetching' ? '<span class="spinner"></span>' : ''}${esc(s.label)}</span></td>
+      <td><select class="cat-select" data-kw="${esc(k)}">${catOptions(c)}</select></td>
+      <td><button class="kwlib-del" data-kw="${esc(k)}">移出</button></td>
+    </tr>`;
+  }).join('') + '</tbody></table>';
+  box.querySelectorAll('.kwlib-del').forEach(btn => { btn.onclick = () => removeFromBoardKw(btn.dataset.kw); });
+  box.querySelectorAll('.cat-select[data-kw]').forEach(sel => {
+    sel.onchange = () => {
+      const kw = sel.dataset.kw;
+      if (sel.value === '__newcat__') {
+        // 行内新建分类并归类
+        const name = (prompt('新建分类名（仅当前词库生效）：') || '').trim();
+        if (!name) { renderKeywordLib(); return; }
+        if (addCategory(name)) {
+          curSetCatOf(kw, name);
+          populateCategorySelect();
+          renderKeywordLib(); renderAll();
+          toast('已新建分类并归类：' + kw + ' → ' + name);
+        } else {
+          renderKeywordLib();
+        }
+        return;
+      }
+      curSetCatOf(kw, sel.value);
+      renderKeywordLib(); populateCategorySelect(); populateKeywordSelect(); renderAll();
+      toast('已归类（当前词库）：' + kw + ' → ' + (sel.value || UNCAT));
+    };
+  });
+}
+// 看板关注的关键词列表：已缓存的可直接展示，待拉取的显示为「待拉取」
+function boardCachedKeywords(b) {
+  return ((b && b.kwList) || []).filter(k => DATA && DATA.meta.keywords.includes(k));
+}
+function boardPendingKeywords(b) {
+  return ((b && b.kwList) || []).filter(k => !(DATA && DATA.meta.keywords.includes(k)));
+}
+// 关键词下拉只负责「单个词下钻」；分类维度由旁边专门的「分类」下拉负责（两者分开）。
+// 仅保留一个汇总占位（表示不下钻、按当前分类范围汇总），其余全是当前看板词库里的单个词。
+function keywordOptionsFor(b) {
+  const cat = (b && b.category) || '';
+  const sid = catScopeIdBoard(b);   // 看板筛选使用该看板自己词库的打标
+  // 严格按看板词库：只看本看板绑定的关键词，绝不回退到全局全部关键词
+  let list = (b && b.kwList || []).slice();
+  const opts = [];
+  if (!list.length) return opts;
+  if (cat) {
+    // 选中分类：一个汇总占位 + 该分类下的单个词（「未分类」取所有未打标的词）
+    list = list.filter(k => (cat === UNCAT ? !catOfIn(sid, k) : catOfIn(sid, k) === cat));
+    if (list.length) { opts.push(AGG_PREFIX + cat); list.forEach(k => opts.push(k)); }
+    return opts;
+  }
+  opts.push(AGG_ALL);
+  list.forEach(k => opts.push(k));
+  return opts;
+}
+// 关键词下拉的显示文本：汇总项明确写成「不下钻」，其余为单个词
+function keywordOptionLabel(v) {
+  if (v === AGG_ALL) return '↩ 不下钻 · 全部关键词汇总';
+  if (isAggKw(v)) return '↩ 不下钻 · ' + String(v).slice(AGG_PREFIX.length) + ' 分类汇总';
+  return v;
+}
+// 下钻词带所属分类标注，便于在看板里辨认打标结果
+function keywordOptionLabelWithCat(v, b) {
+  if (v === AGG_ALL || isAggKw(v)) return keywordOptionLabel(v);
+  const c = catOfIn(catScopeIdBoard(b), v);
+  return c ? (v + '  [' + c + ']') : v;
+}
+function kwKeyOf(b) {
+  const list = (b && b.kwList) || [];
+  return list.length ? list.slice().sort().join('|') : 'ALL';
+}
+function populateKeywordSelect() {
+  const sel = $('selKeyword');
+  if (!sel || !DATA) return;
+  const cur = sel.value;
+  const opts = keywordOptionsFor(activeBoard());
+  if (!opts.length) {
+    sel.innerHTML = '<option value="">（本看板暂无关键词，请点右上角「📚 关键词库」添加）</option>';
+    sel.value = '';
+    return;
+  }
+  const b = activeBoard();
+  sel.innerHTML = opts.map(k => `<option value="${esc(k)}">${esc(keywordOptionLabelWithCat(k, b))}</option>`).join('');
+  if (opts.includes(cur)) sel.value = cur;
+  else sel.value = opts[0];
+}
+// 分类下拉：顶部 + 每个数据表内部（竞争格局矩阵 / 月度明细）共用同一份选项和同一个 b.category。
+// 改任意一处都会同步三处，保证「一边筛选一边看到数据」且整页口径一致。
+const CATEGORY_SELECT_IDS = ['selCategory', 'selMatrixCategory', 'selDetailCategory'];
+function populateCategorySelect() {
+  const b = activeBoard();
+  const sid = catScopeIdBoard(b);
+  const bcats = ensureScope(sid).categories;
+  const kwUniverse = (b && b.kwList) || [];
+  const html = '<option value="">全部分类</option>'
+    + bcats.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join('')
+    + (kwUniverse.some(k => !catOfIn(sid, k)) ? '<option value="' + UNCAT + '">' + UNCAT + '</option>' : '');
+  const cur = b.category || '';
+  CATEGORY_SELECT_IDS.forEach(id => {
+    const sel = $(id);
+    if (!sel) return;
+    sel.innerHTML = html;
+    sel.value = [...sel.options].some(o => o.value === cur) ? cur : '';
+  });
+}
+// 竞争格局矩阵 / 月度明细的关键词下拉：严格按当前看板词库（含各分类汇总项 + 下钻词）
+function populateSubKeywordSelects() {
+  if (!DATA) return;
+  const b = activeBoard();
+  // 与全局关键词下拉一致：全部分类汇总 + 用户打标的各分类汇总项 + 下钻词
+  const opts = keywordOptionsFor(b);
+  const optsHtml = opts.length
+    ? opts.map(k => `<option value="${esc(k)}">${esc(keywordOptionLabelWithCat(k, b))}</option>`).join('')
+    : '<option value="">（本看板暂无关键词）</option>';
+
+  const selM = $('selMatrixKeyword');
+  if (selM) {
+    const cur = selM.value;
+    selM.innerHTML = optsHtml;
+    if ([...selM.options].some(o => o.value === cur)) selM.value = cur;
+  }
+  const selD = $('selDetailKeyword');
+  if (selD) {
+    const cur = selD.value;
+    selD.innerHTML = '<option value="">跟随全局关键词</option>' + optsHtml;
+    if ([...selD.options].some(o => o.value === cur)) selD.value = cur;
+    else selD.value = '';
+  }
+}
+function nowStamp() {
+  const d = new Date(), p = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+}
+function isAsin(x) { return /^B0[A-Z0-9]{8}$/i.test(String(x || '').trim()); }
+
+function syncStateFromUI() {
+  if (applyingBoard || !DATA) return;
+  const b = activeBoard();
+  if (!b) return;
+  b.keyword = $('selKeyword').value || b.keyword;
+  b.category = $('selCategory') ? $('selCategory').value : '';
+  b.detailKeyword = $('selDetailKeyword') ? $('selDetailKeyword').value : '';
+  b.metric = $('selMetric').value;
+  b.top = $('selTop').value;
+  b.products = selectedProducts.slice();
+  b.preview = previewAsin;
+  b.productUserPicked = productUserPicked;
+  b.filter = $('inpProductFilter') ? $('inpProductFilter').value : '';
+  const tab = document.querySelector('#monthTabs .tab.active');
+  b.month = tab ? tab.id.replace('mtab_', '') : DATA.meta.months[DATA.meta.months.length - 1];
+  b.asin = currentAsin || '';
+  saveBoards();
+}
+
+function applyBoard(b) {
+  if (!b || !DATA) return;
+  applyingBoard = true;
+  populateCategorySelect();   // 顶部 + 各数据表内的分类下拉统一按本看板分类状态同步
+  populateKeywordSelect();
+  populateSubKeywordSelects();
+  const opts = keywordOptionsFor(b);
+  $('selKeyword').value = b.keyword && opts.includes(b.keyword) ? b.keyword : (opts[0] || '');
+  if ($('selDetailKeyword')) $('selDetailKeyword').value = (b.detailKeyword && (isAggKw(b.detailKeyword) || (b.kwList || []).some(x => x === b.detailKeyword))) ? b.detailKeyword : '';
+  $('selMetric').value = b.metric || 'organic';
+  $('selTop').value = b.top || '10';
+  $('inpProductFilter').value = b.filter || '';
+  // 只保留在当前看板关键词范围内有数据的产品，避免旧看板产品残留
+  const scopeSet = new Set(boardScopeKws(b));
+  const inScope = a => DATA.records.some(r => r.asin === a && scopeSet.has(r.kw));
+  selectedProducts = (b.products || []).filter(a => DATA.asins[a] && inScope(a));
+  b.products = selectedProducts.slice();
+  previewAsin = b.preview && DATA.asins[b.preview] && inScope(b.preview) ? b.preview : '';
+  saveBoards();
+  productUserPicked = !!b.productUserPicked;
+  matrixKeyword = '';
+  matrixFocusAsin = '';
+  // 切换看板必须清空矩阵配色缓存：汇总视图(__agg__)的行数据依赖当前看板词库范围，
+  // 若沿用上一看板构建的调色板，本看板的 ASIN 全部不在映射里 → 整片回退淡蓝色
+  if (typeof matrixColorCache !== 'undefined' && matrixColorCache) matrixColorCache.clear();
+  currentAsin = b.asin || '';
+  populateProductSelect();
+  if (previewAsin) $('selProduct').value = previewAsin;
+  renderComboCurrent();
+  renderAll();
+  renderKeywordLib();   // 词库面板跟随当前看板刷新（本看板视图）
+  const months = DATA.meta.months;
+  const m = b.month && months.includes(b.month) ? b.month : months[months.length - 1];
+  document.querySelectorAll('#monthTabs .tab').forEach(t => t.classList.toggle('active', t.id === 'mtab_' + m));
+  renderDetail(); renderKeywordCompare();
+  if (currentAsin && DATA.records.some(r => r.asin === currentAsin)) {
+    $('inpAsin').value = currentAsin;
+    renderAsin(currentAsin, true);
+  } else {
+    $('asinPanel').style.display = 'none';
+  }
+  applyingBoard = false;
+}
+
+function startBoardRename(chip) {
+  const b = boards.find(x => x.id === chip.dataset.id);
+  if (!b) return;
+  const nameEl = chip.querySelector('.bd-name');
+  if (!nameEl) return;
+  const old = b.name;
+  const inp = document.createElement('input');
+  inp.value = old;
+  nameEl.replaceWith(inp);
+  inp.focus(); inp.select();
+  let done = false;
+  const finish = (save) => {
+    if (done) return; done = true;
+    const val = inp.value.trim() || old;
+    if (save && val !== old) { b.name = val; saveBoards(); }
+    const span = document.createElement('span');
+    span.className = 'bd-name'; span.textContent = val;
+    inp.replaceWith(span);
+    if (b.id === activeBoardId) { $('boardNameLabel').textContent = ' · ' + b.name; renderFlowBar(); }
+  };
+  inp.onblur = () => finish(true);
+  inp.onclick = e => e.stopPropagation();
+  inp.ondblclick = e => e.stopPropagation();
+  inp.onkeydown = e => {
+    if (e.key === 'Enter') { e.preventDefault(); finish(true); }
+    else if (e.key === 'Escape') { e.preventDefault(); finish(false); }
+  };
+}
+
+function renderBoardBar() {
+  const bar = $('boardBar');
+  if (!bar) return;
+  bar.innerHTML = boards.map(b => `<div class="board-chip ${b.id === activeBoardId ? 'active' : ''}" data-id="${b.id}" title="点击切换 · 双击重命名">
+    <span class="bd-name">${esc(b.name)}</span><span class="bd-del" data-id="${b.id}" title="删除看板">×</span></div>`).join('') +
+    '<button class="board-rename" id="btnRenameBoard" title="修改当前看板名称">✎ 重命名</button>' +
+    '<button class="board-add" id="btnAddBoard">＋ 新建看板</button>';
+  $('boardNameLabel').textContent = ' · ' + activeBoard().name;
+  bar.querySelectorAll('.board-chip').forEach(chip => {
+    chip.onclick = e => { if (!e.target.classList.contains('bd-del')) switchBoard(chip.dataset.id); };
+    chip.ondblclick = e => { if (!e.target.classList.contains('bd-del')) startBoardRename(chip); };
+  });
+  bar.querySelectorAll('.bd-del').forEach(el => {
+    el.onclick = e => { e.stopPropagation(); deleteBoard(el.dataset.id); };
+  });
+  $('btnRenameBoard').onclick = () => {
+    const chip = bar.querySelector('.board-chip.active');
+    if (chip) startBoardRename(chip);
+  };
+  $('btnAddBoard').onclick = addBoard;
+}
+
+function switchBoard(id) {
+  if (id === activeBoardId) return;
+  syncStateFromUI();
+  activeBoardId = id;
+  const b = activeBoard();
+  applyBoard(b);
+  renderBoardBar();
+  saveBoards();
+  toast('已切换到看板：' + b.name);
+}
+
+function addBoard() {
+  syncStateFromUI();
+  const b = makeBoard('看板 ' + (boards.length + 1));
+  boards.push(b); activeBoardId = b.id;
+  applyBoard(b);
+  renderBoardBar(); saveBoards();
+  const chip = document.querySelector('.board-chip[data-id="' + b.id + '"]');
+  if (chip) startBoardRename(chip);
+  toast('已新建看板：先输入名称，再点「加入监控关键词」');
+}
+
+function deleteBoard(id) {
+  if (boards.length <= 1) { toast('至少需要保留一个看板'); return; }
+  const b = boards.find(x => x.id === id);
+  if (!b) return;
+  if (!confirm('确定删除看板「' + b.name + '」？')) return;
+  syncStateFromUI();
+  boards = boards.filter(x => x.id !== id);
+  if (activeBoardId === id) activeBoardId = boards[0].id;
+  applyBoard(activeBoard());
+  renderBoardBar(); saveBoards();
+  toast('看板已删除');
+}
+
+// ---------- 建板流程：输入关键词后自动完成 建板 → 命名 → 绑定 → 查缓存 ----------
+let pollTimer = null;          // 等待网页取数入库时的自动刷新轮询
+let pollBase = '';             // 轮询基线（当前数据更新时间）
+
+function flowSteps(b) {
+  const key = kwKeyOf(b);
+  const f = b.flow || {};
+  const named = !!b.name && !/^看板\s*\d+$/.test(b.name);
+  const hasKw = ((b.kwList) || []).length > 0;
+  const checked = !!f.checkedAt && f.checkedKey === key;
+  return [
+    { label: '新建看板', done: true, act: 'add' },
+    { label: '看板命名', done: named, act: 'rename' },
+    { label: '加入监控关键词', done: hasKw, act: 'monitor' },
+    { label: '排查缓存', done: checked, act: 'check' },
+  ];
+}
+
+// 数据已在缓存里时，自动把「排查缓存」标为完成
+function autoSettleFlow(b) {
+  if (!b || !DATA) return;
+  const kws = b.kwList || [];
+  if (!kws.length || boardPendingKeywords(b).length) return;
+  const key = kwKeyOf(b);
+  b.flow = b.flow || {};
+  if (b.flow.checkedKey !== key) { b.flow.checkedAt = nowStamp(); b.flow.checkedKey = key; }
+  if (b.flow.updatedKey !== key) { b.flow.updatedAt = nowStamp(); b.flow.updatedKey = key; }
+  saveBoards();
+}
+
+function flowNote(b, steps, pending) {
+  if (!steps[2].done) return '点击右上角「📚 关键词库」，在输入框粘贴关键词或 ASIN（每行一个），加入即自动监控并拉取';
+  if (pending.length) {
+    return `已绑定 <b>${pending.length}</b> 个待取数关键词（${esc(pending.slice(0, 2).join('、'))}${pending.length > 2 ? '…' : ''}），正在自动拉取，完成后看板自动刷新`;
+  }
+  if (!steps[3].done) return `已绑定 ${(b.kwList || []).length} 个关键词，正在自动检查缓存…`;
+  return `已全部自动完成，数据更新于 ${esc(DATA.meta.updated_at || '')}；新增关键词请到「📚 关键词库」`;
+}
+
+function renderFlowBar() {
+  const bar = $('flowBar');
+  if (!bar || !DATA || !boards.length) return;
+  const b = activeBoard();
+  const steps = flowSteps(b);
+  const pending = boardPendingKeywords(b);
+  const curIdx = steps.findIndex(x => !x.done);
+  bar.innerHTML = steps.map((x, i) => `<span class="flow-step ${x.done ? 'done' : ''} ${i === curIdx ? 'current' : ''}" data-act="${x.act}" title="点击处理">
+      <span class="dot">${x.done ? '✓' : (i + 1)}</span>${esc(x.label)}</span>`).join('<span class="flow-sep">→</span>')
+    + '<span class="spacer"></span>'
+    + (pending.length ? `<span class="flow-tag pend">待拉取 ${pending.length}</span>` : '<span class="flow-tag">已同步</span>');
+  bar.querySelectorAll('.flow-step').forEach(el => el.onclick = () => flowAction(el.dataset.act));
+  const sub = $('flowSub');
+  if (sub) sub.innerHTML = flowNote(b, steps, pending);
+}
+
+function flowAction(act) {
+  if (act === 'add') { addBoard(); return; }
+  if (act === 'rename') {
+    const chip = document.querySelector('.board-chip.active');
+    if (chip) startBoardRename(chip);
+    return;
+  }
+  if (act === 'monitor' || act === 'check') {
+    // 全自动：检查缓存 + 拉取缺口，只显示状态（入口统一到关键词库面板）
+    const p = $('kwLibPanel');
+    if (p && p.style.display !== 'block') { p.style.display = 'block'; renderKeywordLib(); }
+    const inp = $('inpQuickKw');
+    if (inp) inp.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    autoUpdate(null);
+    return;
+  }
+}
+
+function openMonitorPanel() {
+  const p = $('monitorPanel');
+  if (!p) return;
+  p.style.display = 'block';
+  const nameInp = $('inpGroupName');
+  if (nameInp && !nameInp.value.trim()) nameInp.value = activeBoard().name;
+  renderMonitorGroups();
+  p.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  setTimeout(() => { const t = $('txtMonitorItems'); if (t) t.focus(); }, 320);
+}
+
+// 默认命名的看板自动用关键词命名
+function isDefaultBoardName(name) {
+  return !name || /^看板\s*\d+$/.test(name) || name === '默认看板';
+}
+function autoNameBoard(b) {
+  if (!b || !isDefaultBoardName(b.name)) return false;
+  const kws = (b.kwList || []);
+  if (kws.length === 1) { b.name = kws[0]; return true; }
+  return false;
+}
+function ensureBoardName(b, kw) {
+  if (!kw || !b) return false;
+  if (!isDefaultBoardName(b.name)) return false;
+  if (!(b.kwList || []).length) { b.name = kw; return true; }
+  return autoNameBoard(b);
+}
+
+// 自动刷新：等待 Excel 导入写完缓存后轮询发现变化，自动重载页面数据
+function stopAutoPolling() { if (pollTimer) { clearInterval(pollTimer); pollTimer = null; } }
+function startAutoPolling(base) {
+  stopAutoPolling();
+  pollBase = base || (DATA && DATA.meta && DATA.meta.updated_at) || '';
+  let tries = 0;
+  pollTimer = setInterval(async () => {
+    if (++tries > 450) { stopAutoPolling(); return; }
+    try {
+      const r = await fetch('/api/status?_=' + Date.now(), { cache: 'no-store' });
+      const j = await r.json();
+      const up = j && j.meta && j.meta.updated_at;
+      if (up && up !== pollBase) {
+        stopAutoPolling();
+        await applyFreshData('数据已导入完成，看板已自动更新');
+      }
+    } catch (e) { /* 忽略网络抖动，继续轮询 */ }
+  }, 8000);
+}
+async function applyFreshData(msg) {
+  const data = await loadData(true);
+  boot(data);
+  const nb = activeBoard();
+  nb.flow = nb.flow || {};
+  nb.flow.updatedAt = nowStamp(); nb.flow.updatedKey = kwKeyOf(nb);
+  saveBoards(); renderFlowBar();
+  if (msg) toast(msg);
+}
+
+// ---------- 网页取数：SIF 网页下载 Excel → 导入缓存（完全替代 MCP 接口） ----------
+let webfetchTasks = [];
+async function renderWebfetchPanel() {
+  const panel = $('webfetchPanel');
+  if (!panel) return;
+  try {
+    const r = await fetch('/api/webfetch/status?_=' + Date.now(), { cache: 'no-store' });
+    const j = await r.json();
+    const wf = (j && j.webfetch) || {};
+    webfetchTasks = wf.tasks || [];
+  } catch (e) { webfetchTasks = []; }
+  if (!webfetchTasks.length) { panel.style.display = 'none'; return; }
+  panel.style.display = 'block';
+  const box = $('webfetchTasks');
+  if (box) {
+    const groups = {};
+    webfetchTasks.forEach(t => { (groups[t.keyword] = groups[t.keyword] || []).push(t.month); });
+    box.innerHTML = Object.keys(groups).map(kw => {
+      const months = groups[kw].slice().sort();
+      return `<div class="wf-group"><div class="wf-kw">${esc(kw)} <span style="color:var(--muted);font-weight:400">${months.length} 个月</span></div>
+        <div class="wf-links">${months.map(m => {
+          const t = webfetchTasks.find(x => x.keyword === kw && x.month === m);
+          return `<span class="wf-row"><a class="wf-link" href="${esc(t.url)}" target="_blank" rel="noopener">${esc(m)} ↗</a><button class="wf-import" data-kw="${esc(kw)}" data-month="${esc(m)}" title="把该词最新下载的 Excel 导入到这个月份">导入</button></span>`;
+        }).join('')}</div></div>`;
+    }).join('');
+    box.querySelectorAll('.wf-import').forEach(btn => {
+      btn.onclick = () => importMonth(btn.dataset.kw, btn.dataset.month, btn);
+    });
+  }
+  const st = $('webfetchStatus');
+  if (st) st.textContent = `共 ${webfetchTasks.length} 条下载任务 · 数据更新于 ${esc((DATA && DATA.meta && DATA.meta.updated_at) || '')}`;
+}
+
+async function copyWebfetchLinks() {
+  if (!webfetchTasks.length) { toast('暂无取数任务'); return; }
+  const txt = webfetchTasks.map(t => t.keyword + ' ' + t.month + '\n' + t.url).join('\n\n');
+  const done = () => toast('下载链接已复制');
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(txt).then(done).catch(() => fallbackCopyWf(txt, done));
+  } else fallbackCopyWf(txt, done);
+}
+function fallbackCopyWf(txt, cb) {
+  const ta = document.createElement('textarea');
+  ta.value = txt; ta.style.position = 'fixed'; ta.style.opacity = '0';
+  document.body.appendChild(ta); ta.select();
+  try { document.execCommand('copy'); cb(); } catch (e) { toast('复制失败'); }
+  document.body.removeChild(ta);
+}
+
+// 统一入口：检查缓存 → 全命中就直接载入；有缺口就启动全自动取数（无需手动操作）
+async function autoUpdate(targets) {
+  const b = activeBoard();
+  const list = (targets && targets.length) ? targets : ((b.kwList && b.kwList.length) ? b.kwList : [$('selKeyword').value]).filter(Boolean);
+  if (!list.length) { toast('请先到「📚 关键词库」输入关键词或 ASIN'); const p = $('kwLibPanel'); if (p) p.style.display = 'block'; const q = $('inpQuickKw'); if (q) q.focus(); return; }
+  const btn = $('btnQuickAdd');
+  const old = btn ? btn.textContent : '';
+  if (btn) { btn.disabled = true; btn.textContent = '检查中…'; }
+  try {
+    const r = await fetch('/api/plan', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ items: list })
+    });
+    const d = await r.json();
+    if (!d.ok) throw new Error(d.error || '缓存检查失败');
+    b.flow = b.flow || {};
+    b.flow.checkedAt = nowStamp();
+    b.flow.checkedKey = kwKeyOf(b);
+    b.flow.cached = d.cached_count; b.flow.need = d.need_count;
+    saveBoards(); renderFlowBar();
+    if (d.need_count === 0) {
+      b.keyword = $('selKeyword').value || b.keyword;
+      saveBoards();
+      await applyFreshData('缓存已覆盖，看板已自动更新（0 次拉取）');
+    } else {
+      // 全自动：启动后台取数，只显示状态
+      const wf = await fetch('/api/autofetch', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ items: list })
+      });
+      const wd = await wf.json();
+      afSyncState(wd.autofetch || { status: 'running', total: wd.count || 0, done: 0 });
+      if (!wd.already_running) afBeginWatch();
+      showAutoFetchPanel();
+      renderAutoFetchStatus(wd.autofetch || { status: 'running', total: wd.count || 0, done: 0 });
+      startAfPolling();
+      toast(`已自动开始拉取 ${wd.count || d.need_count} 项缺失数据（每项 = 1 词 × 1 月），完成后看板自动刷新`);
+    }
+  } catch (e) {
+    toast('更新失败：' + e.message);
+  }
+  if (btn) { btn.disabled = false; btn.textContent = old; }
+  renderFlowBar();
+}
+function updateBoard() { return autoUpdate(null); }
+
+// 从 Excel/CSV 导入关键词与分类：第1列关键词，第2列分类
+async function importKwExcel(file) {
+  if (!file) return;
+  const hint = $('kwImportHint');
+  const showHint = (msg, isErr) => {
+    if (!hint) return;
+    hint.style.display = 'block';
+    hint.innerHTML = '<b style="color:' + (isErr ? 'var(--danger,#c0392b)' : 'var(--ok,#2e7d32)') + '">' + esc(msg) + '</b>';
+  };
+  showHint('正在解析 ' + file.name + ' …', false);
+  try {
+    const dataB64 = await new Promise((resolve, reject) => {
+      const fr = new FileReader();
+      fr.onload = () => resolve(String(fr.result || '').split(',')[1] || '');
+      fr.onerror = () => reject(new Error('文件读取失败'));
+      fr.readAsDataURL(file);
+    });
+    const r = await fetch('/api/import_kw_excel', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: file.name, data: dataB64 })
+    });
+    const j = await r.json();
+    if (!j.ok) throw new Error(j.error || '解析失败');
+    const pairs = j.pairs || [];
+    if (!pairs.length) { showHint('未解析到有效数据：请确认第1列为关键词、第2列为分类', true); return; }
+    const b = activeBoard();
+    const sid = catScopeIdBoard(b);
+    // 1) 建立分类（自动新建，避免重复提示）
+    const cats = ensureScope(sid).categories;
+    pairs.forEach(p => {
+      const c = String(p.category || '').trim();
+      if (c && c !== UNCAT && !cats.some(x => x.toLowerCase() === c.toLowerCase())) cats.push(c);
+    });
+    saveCats();
+    // 2) 加词到词库 + 当前看板
+    const kws = pairs.map(p => String(p.keyword || '').trim()).filter(Boolean);
+    addToKeywordLib(kws);
+    let added = 0;
+    kws.forEach(k => {
+      if (!(b.kwList || []).some(x => x.toLowerCase() === k.toLowerCase())) {
+        b.kwList = (b.kwList || []).concat(k); added++;
+      }
+    });
+    // 3) 逐词打标
+    pairs.forEach(p => {
+      const k = String(p.keyword || '').trim();
+      const c = String(p.category || '').trim();
+      if (k && c && c !== UNCAT) setCatOfIn(sid, k, c);
+    });
+    saveBoards(); saveCats();
+    populateCategorySelect(); populateKeywordSelect(); populateSubKeywordSelects();
+    renderAll(); renderBoardBar(); renderKeywordLib(); renderFlowBar();
+    const tagged = pairs.filter(p => p.category && p.category !== UNCAT).length;
+    showHint('已导入 ' + kws.length + ' 个关键词（本看板新增 ' + added + ' 个）· 打标 ' + tagged + ' 个 · 分类 ' + cats.length + ' 个', false);
+    toast('已导入 ' + kws.length + ' 个关键词，正在检查缓存…');
+    // 4) 触发缺失词拉取
+    await autoUpdate(kws);
+  } catch (e) {
+    showHint('导入失败：' + e.message, true);
+  }
+}
+
+// ---------- 全自动取数状态：显示进度，完成后自动刷新 ----------
+let afPollTimer = null;
+let afBaseUpdated = '';
+// 前端拉取状态跟踪：给词库表格提供「正在拉取 / 排队中 / 待拉取」判定 + 耗时预估
+let afState = { status:'idle', done:0, total:0, current:'', startedAt:0, ratePerTask:0, _lastDone:0, _lastTs:0 };
+function afBeginWatch() {
+  afState.startedAt = Date.now();
+  afState.ratePerTask = 0;
+  afState._lastDone = afState.done;
+  afState._lastTs = Date.now();
+}
+function afSyncState(st) {
+  afState.status = st.status || 'idle';
+  afState.done = st.done || 0;
+  afState.total = st.total || 0;
+  afState.current = st.current || '';
+  if (st.status === 'running' && afState.done > afState._lastDone && afState.startedAt) {
+    const now = Date.now();
+    const dt = (now - afState._lastTs) / 1000;
+    const dd = afState.done - afState._lastDone;
+    if (dt > 0 && dd > 0) {
+      const per = dt / dd;
+      afState.ratePerTask = afState.ratePerTask ? (afState.ratePerTask * 0.6 + per * 0.4) : per;
+    }
+    afState._lastDone = afState.done;
+    afState._lastTs = now;
+  }
+}
+function fmtDur(sec) {
+  sec = Math.max(0, Math.round(sec));
+  if (sec < 60) return sec + ' 秒';
+  return Math.floor(sec / 60) + ' 分' + (sec % 60 ? (sec % 60) + ' 秒' : '');
+}
+// 拉取进度摘要（拼在词库统计行后面）
+function afProgressText() {
+  if (afState.status !== 'running') return '';
+  const elapsed = afState.startedAt ? (Date.now() - afState.startedAt) / 1000 : 0;
+  const done = afState.done || 0, total = afState.total || 0;
+  const per = afState.ratePerTask ? Math.round(afState.ratePerTask) : 0;
+  let txt = ` · <b>拉取中 ${done}/${total}</b> 项（每项 = 1 词 × 1 月，当前：${esc(afState.current || '—')}）· 已用时 ${fmtDur(elapsed)}`;
+  if (per) txt += ` · 平均约 ${per} 秒/项，预计剩余 ${fmtDur((total - done) * afState.ratePerTask)}`;
+  else if (done === 0 && total) txt += ` · 正在拉取第 1 项…`;
+  return txt;
+}
+// 单个关键词的拉取状态：已缓存 / 正在拉取 / 排队中 / 待拉取
+function kwFetchStatus(k) {
+  let miss = (DATA && DATA.meta && DATA.meta.months ? DATA.meta.months.length : 0);
+  let have = 0;
+  if (DATA && DATA.records && DATA.meta && DATA.meta.months) {
+    const lower = String(k).toLowerCase();
+    const haveSet = new Set(DATA.records.filter(r => String(r.kw).toLowerCase() === lower).map(r => r.month));
+    have = haveSet.size;
+    miss = Math.max(0, DATA.meta.months.length - have);
+  }
+  if (afState.status === 'running' && afState.current
+      && afState.current.toLowerCase().startsWith(String(k).toLowerCase() + ' · ')) {
+    return { label:'正在拉取', cls:'fetching', detail: afState.current };
+  }
+  if (miss > 0) {
+    if (afState.status === 'running') return { label:'排队中 · 剩 ' + miss + ' 个月', cls:'queued', detail:'缺 ' + miss + ' 个月数据' };
+    return { label: have > 0 ? '待补数 · 缺 ' + miss + ' 个月' : '待拉取 · 缺 ' + miss + ' 个月', cls:'pending', detail:'缺 ' + miss + ' 个月数据' };
+  }
+  return { label:'已缓存', cls:'cached', detail:'' };
+}
+// 轻量刷新：轮询时只更新状态标签和统计行，不重绘整张表（避免打断分类下拉操作）
+function refreshKwFetchTags() {
+  const panel = $('kwLibPanel');
+  if (!panel || panel.style.display !== 'block') return;
+  document.querySelectorAll('#kwLibList .kwlib-tag[data-kw]').forEach(tag => {
+    const s = kwFetchStatus(tag.dataset.kw);
+    tag.className = 'kwlib-tag ' + s.cls;
+    tag.title = s.detail || '';
+    tag.innerHTML = (s.cls === 'fetching' ? '<span class="spinner"></span>' : '') + esc(s.label);
+  });
+  const stat = $('kwLibStat');
+  if (stat) {
+    const bView = activeBoard();
+    const cached = (DATA && DATA.meta && DATA.meta.keywords) || [];
+    const cachedSet = cached.map(x => x.toLowerCase());
+    const list = kwLibViewList();
+    const cachedCount = list.filter(k => cachedSet.includes(k.toLowerCase())).length;
+    stat.innerHTML = `看板「${esc((bView && bView.name) || '')}」词库：<b>${list.length}</b> 个关键词 · 已缓存 <b>${cachedCount}</b> 个 · 待取数 <b>${list.length - cachedCount}</b> 个`
+      + (curCategories().length ? ` · <b>${curCategories().length}</b> 个分类` : '')
+      + afProgressText();
+  }
+}
+function showAutoFetchPanel() {
+  const p = $('autoFetchPanel');
+  if (p) { p.style.display = 'block'; p.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }
+}
+function renderAutoFetchStatus(st) {
+  const box = $('afStatus');
+  const log = $('afLog');
+  if (!box) return;
+  const total = st.total || 0, done = st.done || 0;
+  const pctv = total ? Math.round(done / total * 100) : (st.status === 'done' ? 100 : 0);
+  const label = { idle: '空闲', running: '拉取中', done: '已完成', error: '失败' }[st.status] || st.status;
+  const cls = st.status === 'running' ? 'running' : st.status === 'done' ? 'done' : st.status === 'error' ? 'error' : 'idle';
+  const spin = st.status === 'running' ? '<span class="spinner"></span> ' : '';
+  box.innerHTML = `<div class="af-box">
+    <div class="af-head"><span class="af-badge ${cls}">${spin}${esc(label)}</span>
+      <span class="af-meta">${done} / ${total} 项${st.current ? ' · 当前：' + esc(st.current) : ''}</span></div>
+    <div class="af-bar ${st.status === 'done' ? 'done' : ''}"><i style="width:${pctv}%"></i></div>
+    <div class="af-meta">${st.error ? '错误：' + esc(st.error) : (st.status === 'done' ? '数据已更新，看板已刷新' : '正在从 SIF 拉取竞争格局数据…')}</div>
+  </div>`;
+  if (log) log.innerHTML = (st.log || []).map(x => `<div>${esc(x)}</div>`).join('');
+}
+function stopAfPolling() { if (afPollTimer) { clearInterval(afPollTimer); afPollTimer = null; } }
+// 页面加载/刷新后恢复拉取监控：后台若正在拉取，自动接上进度条与轮询
+async function resumeAfWatch() {
+  try {
+    const r = await fetch('/api/autofetch/status?_=' + Date.now(), { cache: 'no-store' });
+    const j = await r.json();
+    const st = (j && j.autofetch) || {};
+    if (st.status === 'running') {
+      afSyncState(st);
+      afBeginWatch();
+      showAutoFetchPanel();
+      renderAutoFetchStatus(st);
+      startAfPolling();
+      refreshKwFetchTags();
+    }
+  } catch (e) {}
+}
+function startAfPolling() {
+  stopAfPolling();
+  afBaseUpdated = (DATA && DATA.meta && DATA.meta.updated_at) || '';
+  let tries = 0;
+  afPollTimer = setInterval(async () => {
+    if (++tries > 450) { stopAfPolling(); return; }
+    try {
+      const r = await fetch('/api/autofetch/status?_=' + Date.now(), { cache: 'no-store' });
+      const j = await r.json();
+      const st = (j && j.autofetch) || {};
+      afSyncState(st);
+      renderAutoFetchStatus(st);
+      refreshKwFetchTags();
+      if (st.status === 'done' || st.status === 'error') {
+        stopAfPolling();
+        if (st.status === 'done') {
+          await applyFreshData('数据拉取完成，看板已更新');
+        }
+      }
+    } catch (e) {}
+  }, 2000);
+}
+
+// 批量加入：支持一次粘贴多行关键词/ASIN
+async function quickAdd() {
+  const inp = $('inpQuickKw');
+  const raw = (inp && inp.value || '').trim();
+  const items = parseItems(raw).filter(x => !isBogusKeyword(x));
+  if (!items.length) { toast('请输入有效的关键词或 ASIN（每行一个）'); if (inp) inp.focus(); return; }
+  const b = activeBoard();
+  const kws = items.filter(x => !isAsin(x));
+  const asins = items.filter(isAsin).map(x => x.toUpperCase());
+  addToKeywordLib(kws);   // 导入即入关键词库
+  let renamed = false;
+  if (kws.length) {
+    renamed = ensureBoardName(b, kws[0]);
+    kws.forEach(k => {
+      if (!(b.kwList || []).some(x => x.toLowerCase() === k.toLowerCase())) b.kwList = (b.kwList || []).concat(k);
+    });
+    const cachedNew = kws.find(k => DATA.meta.keywords.includes(k));
+    if (cachedNew) b.keyword = cachedNew;
+  }
+  if (asins.length) {
+    asins.forEach(a => { if (!selectedProducts.includes(a)) selectedProducts.push(a); });
+    productUserPicked = true;
+  }
+  if (inp) inp.value = '';
+  saveBoards();
+  populateKeywordSelect();
+  if (renamed) renderBoardBar();
+  renderAll();
+  renderMonitorGroups();
+  toast(renamed ? `已新建看板「${b.name}」并绑定 ${items.length} 项` : `已加入 ${items.length} 项，正在检查缓存…`);
+  await autoUpdate(kws.length ? kws : null);
+}
+
+// ---------- 单页展示：所有板块同时呈现，不再分页签 ----------
+
+// ---------- 加入监控 / 刷新最新 ----------
+function parseItems(text) {
+  return (text || '').split(/[\n\r,，;；]+/).map(s => s.trim()).filter(Boolean);
+}
+
+function renderMonitorGroups() {
+  const box = $('monitorGroups');
+  if (!box) return;
+  const groups = (DATA && DATA.meta && DATA.meta.monitor_groups) || [];
+  if (!groups.length) { box.innerHTML = '<div class="hint">暂无已保存的监控组</div>'; return; }
+  box.innerHTML = '<div class="hint">已保存的监控组</div>' + groups.map(g => `<div class="group-card">
+    <div class="gname">${g.name}</div>
+    <div class="gmeta">${g.items.length} 项 · 创建于 ${g.created_at || '-'}${g.last_refresh ? ' · 上次刷新 ' + g.last_refresh : ''}</div>
+    <div class="gitems">${g.items.join(' · ')}</div>
+  </div>`).join('');
+}
+
+// 扫描下载目录里的 competePattern Excel 并自动入库
+async function scanImport() {
+  const btn = $('btnScanImport');
+  const old = btn ? btn.textContent : '';
+  if (btn) { btn.disabled = true; btn.textContent = '扫描导入中…'; }
+  try {
+    const r = await fetch('/api/scanimport', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}'
+    });
+    const j = await r.json();
+    if (!j.ok) throw new Error(j.error || '导入失败');
+    if (j.imported && j.imported.length) {
+      await applyFreshData(`已导入 ${j.imported.length} 份 Excel，看板已更新`);
+      await renderWebfetchPanel();
+    } else {
+      toast('没有可导入的新 Excel（请先在 SIF 网页下载，或手动选择文件）');
+    }
+  } catch (e) { toast('扫描导入失败：' + e.message); }
+  if (btn) { btn.disabled = false; btn.textContent = old; }
+}
+
+// 手动选择 Excel 文件：逐个上传路径交给服务端解析
+async function importExcelFiles(files) {
+  if (!files || !files.length) return;
+  const list = Array.from(files);
+  toast(`正在导入 ${list.length} 个 Excel…`);
+  let okCount = 0;
+  for (const f of list) {
+    try {
+      const r = await fetch('/api/importfile', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: f.name, size: f.size })
+      });
+      const j = await r.json();
+      if (j.ok) okCount++;
+    } catch (e) { /* 单文件失败继续 */ }
+  }
+  if (okCount) {
+    await applyFreshData(`已导入 ${okCount} 个 Excel，看板已更新`);
+    await renderWebfetchPanel();
+  } else {
+    toast('未能匹配到下载目录中的文件，请在 SIF 网页下载后重试');
+  }
+}
+
+// 把下载目录里该关键词最新的 Excel 导入到指定月份
+async function importMonth(keyword, month, btn) {
+  const old = btn ? btn.textContent : '';
+  if (btn) { btn.disabled = true; btn.textContent = '导入中…'; }
+  try {
+    const r = await fetch('/api/importlatest', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ keyword, month })
+    });
+    const j = await r.json();
+    if (!j.ok) throw new Error(j.error || '导入失败');
+    toast(`已导入「${keyword}」${month}：${j.rows} 条记录`);
+    await applyFreshData('看板已更新');
+    await renderWebfetchPanel();
+  } catch (e) {
+    toast('导入失败：' + e.message);
+    if (btn) { btn.disabled = false; btn.textContent = old; }
+  }
+}
+
+async function clearWebfetch() {
+  try {
+    await fetch('/api/webfetch/clear', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+    webfetchTasks = [];
+    const panel = $('webfetchPanel'); if (panel) panel.style.display = 'none';
+    toast('取数任务已清除');
+  } catch (e) { toast('清除失败：' + e.message); }
+}
+
+async function checkCache() {
+  const b = activeBoard();
+  const items = parseItems($('txtMonitorItems').value);
+  if (!items.length) { toast('请先输入要监控的 ASIN 或关键词'); return; }
+  const box = $('cacheCheckResult');
+  box.innerHTML = '<div class="hint">正在检查缓存…</div>';
+  try {
+    const r = await fetch('/api/plan', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ items })
+    });
+    const d = await r.json();
+    if (!d.ok) throw new Error(d.error || '检查失败');
+    const i2 = d.items || [];
+    const kwRows = i2.filter(x => x.type === 'keyword');
+    const histHit = kwRows.filter(x => x.cached).length;
+    box.innerHTML = `<div class="cache-summary">
+      <span class="cache-badge ok">已缓存 ${d.cached_count} 项 · 无需拉取</span>
+      <span class="cache-badge need">待拉取 ${d.need_count} 项</span>
+    </div>
+    <div class="item-list">${d.items.map(x => `<div class="item-line">
+      <span class="tag">${x.type === 'asin' ? 'ASIN' : '关键词'}</span>
+      <b>${esc(x.value)}</b>
+      <span class="${x.cached ? 'hit' : 'miss'}">${x.cached ? '已缓存' : '需拉取'}</span>
+      <span style="color:var(--muted)">${esc(x.detail)}${x.type === 'keyword' && x.fetch && x.fetch.missing_months && x.fetch.missing_months.length
+        ? ' · 缺口 ' + esc(x.fetch.missing_months.join('、')) : ''}</span>
+    </div>`).join('')}</div>
+    ${kwRows.length ? `<div class="cache-next">历史数据命中 ${histHit}/${kwRows.length} 个关键词；${
+      d.need_count === 0 ? '可直接点「更新看板」载入，不会消耗额度' : '点「更新看板」会先提交缺失月份给 WorkBuddy 拉取'
+    }</div>` : ''}`;
+    // 记录本看板的排查结果（关键词项参与流程判断）
+    if (b && kwRows.length) {
+      b.flow = b.flow || {};
+      b.flow.checkedAt = nowStamp();
+      b.flow.checkedKey = kwKeyOf(b);
+      b.flow.cached = histHit; b.flow.need = kwRows.length - histHit;
+      saveBoards(); renderFlowBar();
+    }
+  } catch (e) {
+    box.innerHTML = '<div class="hint">检查失败：' + e.message + '</div>';
+  }
+}
+
+async function submitSync(mode, name, items, btn) {
+  const old = btn ? btn.textContent : '';
+  if (btn) { btn.disabled = true; btn.textContent = '提交中…'; }
+  let j = null;
+  try {
+    // 刷新/监控都走网页取数：生成 SIF 关键词×月份下载链接
+    const r = await fetch('/api/webfetch', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, items })
+    });
+    j = await r.json();
+    if (j.ok) {
+      // 监控提交的 ASIN 自动加入当前看板的产品对比列表
+      const asins = (items || []).filter(isAsin).map(x => x.toUpperCase());
+      if (asins.length) {
+        asins.forEach(a => { if (!selectedProducts.includes(a)) selectedProducts.push(a); });
+        productUserPicked = true;
+        renderProductTrend();
+        syncStateFromUI();
+      }
+      await renderWebfetchPanel();
+      if (mode !== 'monitor') {
+        toast(j.count ? `已生成 ${j.count} 条网页下载链接，见「网页取数任务」面板` : '缓存已覆盖，无需下载');
+        startAutoPolling(DATA.meta.updated_at);
+      }
+    } else toast('提交失败：' + (j.error || '未知错误'));
+  } catch (e) {
+    toast('提交失败：' + e.message);
+  }
+  if (btn) { btn.disabled = false; btn.textContent = old; }
+  return j;
+}
+
+async function submitMonitor() {
+  const b = activeBoard();
+  const name = $('inpGroupName').value.trim() || b.name;
+  const items = parseItems($('txtMonitorItems').value);
+  if (!items.length) { toast('请先输入要监控的 ASIN 或关键词'); return; }
+  // 关键词立即绑定到当前看板（未缓存的先记为「待拉取」）
+  const kws = items.filter(x => !isAsin(x));
+  addToKeywordLib(kws);   // 导入即入关键词库
+  const exists = k => (b.kwList || []).some(x => x.toLowerCase() === k.toLowerCase());
+  const added = kws.filter(k => !exists(k));
+  if (added.length) {
+    b.kwList = (b.kwList || []).concat(added);
+    const cachedNew = added.find(k => DATA.meta.keywords.includes(k));
+    if (cachedNew) b.keyword = cachedNew;
+    saveBoards(); populateKeywordSelect(); renderAll();
+  }
+  const j = await submitSync('monitor', name, items, $('btnSubmitMonitor'));
+  renderMonitorGroups();
+  if (j && j.ok && added.length) toast(`监控组「${name}」已保存，${added.length} 个关键词已绑定到看板「${b.name}」`);
+  await checkCache();
+}
+
+function boot(data) {
+  DATA = data;
+  if (typeof matrixColorCache !== 'undefined' && matrixColorCache) matrixColorCache.clear();
+  $('loading').style.display = 'none';
+  $('app').style.display = 'block';
+  $('metaChip').textContent = `数据更新于 ${data.meta.updated_at} · ${data.meta.record_count} 条记录 · ${data.meta.asin_count} 个产品`;
+
+  loadBoards();
+  loadKeywordLib();
+  loadCats();
+  purgeBogusKeywords();
+  populateCategorySelect();
+  populateKeywordSelect();
+  populateSubKeywordSelects();
+  populateProductSelect();
+  bindEvents();
+  applyBoard(activeBoard());
+  renderBoardBar();
+  renderKeywordLib();
+  // 服务端若有自动取数正在运行，显示状态并继续轮询
+  fetch('/api/autofetch/status?_=' + Date.now(), { cache: 'no-store' })
+    .then(r => r.json())
+    .then(j => {
+      const st = (j && j.autofetch) || {};
+      if (st.status === 'running') {
+        showAutoFetchPanel();
+        renderAutoFetchStatus(st);
+        startAfPolling();
+      }
+    })
+    .catch(() => {});
+  try {
+    const anchor = document.querySelector(location.hash);
+    if (anchor) setTimeout(() => anchor.scrollIntoView({ block: 'start' }), 80);
+  } catch (e) {}
+}
+
+// 把（可能的）汇总虚拟关键词解析为一组真实关键词（严格按当前看板词库）
+function resolveKws(kw) {
+  if (kw === AGG_ALL) return boardScopeKws(activeBoard());
+  if (kw && String(kw).startsWith(AGG_PREFIX)) {
+    const cat = String(kw).slice(AGG_PREFIX.length);
+    return keywordsOfCategory(cat, catScopeIdBoard(activeBoard())).filter(k => DATA && DATA.meta.keywords.includes(k));
+  }
+  return [kw];
+}
+function isAggKw(kw) { return !!(kw && String(kw).startsWith(AGG_PREFIX)); }
+function displayKwLabel(kw) {
+  if (kw === AGG_ALL) return '全部关键词 · 汇总';
+  if (isAggKw(kw)) return String(kw).slice(AGG_PREFIX.length) + ' · 分类汇总';
+  return kw;
+}
+// 分类维度下的关键词（兼容旧调用）：有分类则取该分类，否则按当前看板词库
+function categoryActiveKws(b) {
+  const cat = (b && b.category) || '';
+  let list = cat ? keywordsOfCategory(cat, catScopeIdBoard(b)) : boardScopeKws(b);
+  return list.filter(k => DATA && DATA.meta.keywords.includes(k));
+}
+// 当前看板应展示的关键词范围（跨词面板统一用）：严格按看板绑定的关键词，绝不混入其他看板/全局数据
+function boardScopeKws(b) {
+  const list = ((b && b.kwList) || []).slice();
+  const cat = (b && b.category) || '';
+  // 「未分类」不是真实分类名，catOfIn 返回 ''，需单独按「无打标」过滤
+  if (cat === UNCAT) return list.filter(k => !catOfIn(catScopeIdBoard(b), k));
+  if (cat) return list.filter(k => catOfIn(catScopeIdBoard(b), k) === cat);
+  return list;
+}
+// 多关键词按 ASIN 聚合：份额类字段取各关键词均值，排名按聚合自然份额重排
+function aggregateRows(kws, month, vkw) {
+  const list = (kws || []).filter(k => DATA && DATA.meta.keywords.includes(k));
+  if (!list.length) return [];
+  const byAsin = {};
+  list.forEach(k => {
+    DATA.records.filter(r => r.kw === k && r.month === month).forEach(r => {
+      const a = byAsin[r.asin] || (byAsin[r.asin] = { asin: r.asin, organic: 0, sp: 0, total: 0, brand: 0, video: 0, price: 0, priceN: 0, rating: 0, reviews: 0, orders: '', mode: '', n: 0, src: null, bestRank: 99 });
+      ['organic', 'sp', 'total', 'brand', 'video'].forEach(f => { a[f] += (r[f] || 0); });
+      // 价格是商品属性，不是份额：只按该 ASIN 实际有价格值的记录求均值，
+      // 绝不按关键词总数 n 摊薄（否则 8.49 会被算成从未卖过的低价）
+      if (priceOf(r)) { a.price += priceOf(r); a.priceN++; }
+      a.rating += (r.rating || 0); a.reviews += (r.reviews || 0);
+      a.n++; a.bestRank = Math.min(a.bestRank, r.rank || 99);
+      if (!a.src || (r.organic || 0) > (a.src.organic || 0)) a.src = r;
+    });
+  });
+  const n = list.length;
+  const out = Object.keys(byAsin).map(a_k => {
+    const a = byAsin[a_k], src = a.src || {};
+    return {
+      kw: vkw, month: month, asin: a.asin,
+      organic: a.organic / n, sp: a.sp / n, total: a.total / n, brand: a.brand / n, video: a.video / n,
+      price: a.priceN ? a.price / a.priceN : priceOf(src), rating: src.rating || 0, reviews: src.reviews || 0, orders: src.orders || '',
+      mode: src.mode || '', rank: a.bestRank, _kwCount: a.n
+    };
+  });
+  out.sort((x, y) => (y.organic - x.organic) || (x.rank - y.rank));
+  out.forEach((r, i) => { r.rank = i + 1; });
+  return out;
+}
+function getRows(kw, month) {
+  if (isAggKw(kw)) return aggregateRows(resolveKws(kw), month, kw);
+  return DATA.records.filter(r => r.kw === kw && r.month === month);
+}
+
+function renderAll() {
+  hideHoverCard();
+  renderKPIs();
+  renderTrend();
+  syncDefaultProduct();
+  renderProductTrend();
+  renderConcentration();
+  renderKeywordCompare();
+  renderCompetitionMatrix();
+  renderMonthTabs();
+  renderDetail();
+  if ($('flowBar')) renderFlowBar();
+}
+
+function renderKPIs() {
+  const kw = $('selKeyword').value;
+  const bNow = activeBoard();
+  // 看板还没有关键词：显示引导提示，而不是其他看板/全局的数据
+  if (!(bNow && (bNow.kwList || []).length)) {
+    const banner = $('aggBanner');
+    if (banner) banner.style.display = 'none';
+    $('kpis').innerHTML = '<div class="hint" style="grid-column:1/-1;padding:18px;text-align:center;border:1px dashed var(--border);border-radius:10px">本看板还没有关键词。点右上角「📚 关键词库」添加关键词，加入后自动监控并拉取数据。</div>';
+    return;
+  }
+  // 汇总模式提示条
+  const banner = $('aggBanner');
+  if (banner) {
+    if (isAggKw(kw)) {
+      const kws = resolveKws(kw);
+      banner.style.display = 'block';
+      banner.innerHTML = `<b>📊 分类汇总视图</b>　正在汇总 <b>${kws.length}</b> 个关键词（${esc(kws.slice(0, 3).join('、'))}${kws.length > 3 ? '…' : ''}）的月度数据，份额按各词均值计算、排名按汇总份额重排。<button class="agg-clear" id="btnAggClear">查看单个关键词</button>`;
+      $('btnAggClear').onclick = () => {
+        const opts = keywordOptionsFor(activeBoard()).filter(x => !isAggKw(x));
+        if (opts.length) { $('selKeyword').value = opts[0]; renderAll(); syncStateFromUI(); }
+      };
+    } else banner.style.display = 'none';
+  }
+  const months = DATA.meta.months;
+  const last = getRows(kw, months[months.length - 1]);
+  const first = getRows(kw, months[0]);
+  const top1 = last.find(r => r.rank === 1);
+  const top5 = last.filter(r => r.rank <= 5).reduce((s, r) => s + (r.organic || 0), 0);
+  const asinSet = new Set();
+  resolveKws(kw).forEach(k => DATA.records.filter(r => r.kw === k).forEach(r => asinSet.add(r.asin)));
+  const avgPrice = last.reduce((s, r) => s + priceOf(r), 0) / (last.length || 1);
+  const cards = [
+    { label: '当前 Top1 产品', value: top1 ? top1.asin : '-', sub: top1 ? `自然份额 ${pct(top1.organic)}` : '' },
+    { label: 'Top5 自然份额合计', value: pct(top5), sub: `${months[0]} → ${months[months.length-1]}` },
+    { label: '覆盖产品数', value: asinSet.size, sub: '7个月去重 ASIN' },
+    { label: 'Top20 平均价格', value: '$' + avgPrice.toFixed(2), sub: '当月榜单均价' },
+  ];
+  $('kpis').innerHTML = cards.map(c => `<div class="kpi"><div class="label">${c.label}</div><div class="value">${c.value}</div><div class="sub">${c.sub}</div></div>`).join('');
+}
+
+// ---------- 产品自然流量趋势 ----------
+// 标题去重：很多标题以品牌开头（如 "Copco Copco 3 Tier ..."），展示时去掉重复的品牌前缀
+function cleanTitle(p) {
+  let t = ((p && p.title) || '').replace(/\s+/g, ' ').trim();
+  const b = ((p && p.brand) || '').trim();
+  if (b) {
+    const lb = b.toLowerCase();
+    while (t.toLowerCase().startsWith(lb)) {
+      t = t.slice(b.length).replace(/^[\s\-–—:|,]+/, '');
+      if (!t) break;
+    }
+  }
+  return t;
+}
+function productImg(p, cls) {
+  if (p && p.img) return `<img src="${p.img}" loading="lazy" alt=""${cls ? ` class="${cls}"` : ''}>`;
+  return `<span class="ph"></span>`;
+}
+
+function renderComboCurrent() {
+  const box = $('comboTrigger');
+  if (!box) return;
+  const a = (($('selProduct') && $('selProduct').value) || '').trim();
+  const p = DATA && DATA.asins[a];
+  if (!p) {
+    box.innerHTML = `<span class="ph"></span><span class="cur"><b>请选择产品</b><span>按 ASIN / 品牌 / 标题搜索</span></span><span class="caret">▾</span>`;
+    return;
+  }
+  const sub = `${a} · ${cleanTitle(p).slice(0, 60) || '—'}`;
+  box.innerHTML = `${productImg(p)}<span class="cur"><b>${esc(p.brand || '品牌未知')}</b><span>${esc(sub)}</span></span><span class="caret">▾</span>`;
+}
+
+function renderComboList(list) {
+  const box = $('comboList');
+  if (!box) return;
+  const cur = (($('selProduct') && $('selProduct').value) || '').trim();
+  if (!list.length) {
+    box.innerHTML = '<div class="pcombo-empty">没有匹配的产品，换个 ASIN / 品牌关键词试试</div>';
+    return;
+  }
+  box.innerHTML = list.map(a => {
+    const p = DATA.asins[a] || {};
+    const title = cleanTitle(p);
+    return `<div class="pitem${a === cur ? ' on' : ''}" data-asin="${a}" title="${esc(p.title || a)}">
+      ${productImg(p)}
+      <div class="pi-txt">
+        <div class="pi-brand">${esc(p.brand || '品牌未知')}</div>
+        <div class="pi-sub">${a}${title ? ' · ' + esc(title.slice(0, 58)) : ''}</div>
+      </div>
+      ${a === cur ? '<span class="pi-chk">✓</span>' : ''}
+    </div>`;
+  }).join('');
+  box.querySelectorAll('.pitem').forEach(el => {
+    el.onclick = () => selectProduct(el.dataset.asin);
+    attachHoverPreview(el, el.dataset.asin, '');
+  });
+  // 让当前选中项滚动到可见区域
+  const on = box.querySelector('.pitem.on');
+  if (on && box.scrollHeight > box.clientHeight) {
+    box.scrollTop = Math.max(0, on.offsetTop - box.clientHeight / 2 + on.offsetHeight / 2);
+  }
+}
+
+function openCombo() {
+  const pop = $('comboPop');
+  if (!pop) return;
+  pop.classList.add('open');
+  $('comboTrigger').classList.add('open');
+  populateProductSelect();
+  const inp = $('inpProductFilter');
+  if (inp) { inp.focus(); inp.select(); }
+}
+function closeCombo() {
+  const pop = $('comboPop');
+  if (pop) pop.classList.remove('open');
+  const t = $('comboTrigger');
+  if (t) t.classList.remove('open');
+}
+function toggleCombo() {
+  const pop = $('comboPop');
+  if (pop && pop.classList.contains('open')) closeCombo(); else openCombo();
+}
+
+function selectProduct(asin) {
+  asin = (asin || '').trim().toUpperCase();
+  if (!asin || !DATA.asins[asin]) return;
+  $('selProduct').value = asin;
+  previewAsin = asin;
+  productUserPicked = true;
+  closeCombo();
+  renderComboCurrent();
+  renderProductTrend();
+  syncStateFromUI();
+}
+
+function populateProductSelect() {
+  const sel = $('selProduct');
+  if (!sel || !DATA) return;
+  const f = ($('inpProductFilter').value || '').trim().toLowerCase();
+  const keep = sel.value;
+  // 只列出当前看板关键词范围内出现过的产品，避免混入其他看板的产品
+  const scopeSet = new Set(boardScopeKws(activeBoard()));
+  const scopedAsins = new Set();
+  DATA.records.forEach(r => { if (scopeSet.has(r.kw)) scopedAsins.add(r.asin); });
+  selectedProducts.forEach(a => scopedAsins.add(a));   // 已加入对比的产品始终保留在列表
+  if (previewAsin) scopedAsins.add(previewAsin);
+  const list = Object.keys(DATA.asins).filter(a => {
+    if (!scopedAsins.has(a)) return false;
+    if (!f) return true;
+    const p = DATA.asins[a] || {};
+    return a.toLowerCase().includes(f) || (p.title || '').toLowerCase().includes(f) || (p.brand || '').toLowerCase().includes(f);
+  });
+  sel.innerHTML = '';
+  if (!list.length) {
+    const o = document.createElement('option'); o.value = ''; o.textContent = '无匹配产品'; sel.appendChild(o);
+  } else {
+    list.forEach(a => {
+      const p = DATA.asins[a] || {};
+      const o = document.createElement('option');
+      o.value = a;
+      o.textContent = `${p.brand || '品牌未知'} · ${a}`;
+      sel.appendChild(o);
+    });
+    if (keep && list.includes(keep)) sel.value = keep;
+    else if (previewAsin && list.includes(previewAsin)) sel.value = previewAsin;
+    else if (selectedProducts.length && list.includes(selectedProducts[selectedProducts.length - 1])) {
+      sel.value = selectedProducts[selectedProducts.length - 1];
+    }
+  }
+  renderComboCurrent();
+  renderComboList(list);
+}
+
+function syncDefaultProduct() {
+  if (productUserPicked) return;
+  const kw = $('selKeyword').value;
+  const last = DATA.meta.months[DATA.meta.months.length - 1];
+  const rows = getRows(kw, last).slice().sort((a, b) => a.rank - b.rank);
+  previewAsin = rows.length ? rows[0].asin : '';
+  const sel = $('selProduct');
+  if (sel && previewAsin) sel.value = previewAsin;
+  if (typeof renderComboCurrent === 'function') renderComboCurrent();
+}
+
+function addProduct(asin) {
+  asin = (asin || '').trim().toUpperCase();
+  if (!asin || !DATA.asins[asin]) { toast('未找到该产品，可先同步该 ASIN 的数据'); return; }
+  if (!selectedProducts.includes(asin)) selectedProducts.push(asin);
+  productUserPicked = true;
+  renderProductTrend();
+  syncStateFromUI();
+}
+
+function removeProduct(asin) {
+  selectedProducts = selectedProducts.filter(a => a !== asin);
+  productUserPicked = true;
+  renderProductTrend();
+  syncStateFromUI();
+}
+
+// 当前要展示的产品集合：有对比集合则展示对比集合，否则只展示下拉框选中的单个产品
+function viewProducts() {
+  if (selectedProducts.length) return selectedProducts.slice();
+  return previewAsin ? [previewAsin] : [];
+}
+
+function renderProductChips() {
+  const box = $('productChips');
+  if (!selectedProducts.length) {
+    const p = DATA.asins[previewAsin];
+    box.innerHTML = p
+      ? `<span class="chip" style="cursor:default">${productImg(p)}<span class="cbrand">${esc(p.brand || '品牌未知')}</span><span>${previewAsin}</span></span>
+         <span style="font-size:12px;color:var(--muted)">当前仅展示该产品；点「加入对比」可加入更多产品</span>`
+      : `<span style="font-size:12px;color:var(--muted)">尚未选择产品，默认展示当前关键词最新月份 Top1</span>`;
+    return;
+  }
+  box.innerHTML = selectedProducts.map(a => {
+    const p = DATA.asins[a] || {};
+    return `<span class="chip" data-asin="${a}" title="${esc(p.title || a)}">${productImg(p)}<span class="cbrand">${esc(p.brand || '品牌未知')}</span><span>${a}</span><span class="x" title="移除" data-asin="${a}">×</span></span>`;
+  }).join('');
+  box.querySelectorAll('.x').forEach(el => { el.onclick = () => removeProduct(el.dataset.asin); });
+  box.querySelectorAll('.chip[data-asin]').forEach(el => attachHoverPreview(el, el.dataset.asin, ''));
+}
+
+function clearProductTable() {
+  $('productTableHead').innerHTML = '<th>产品</th><th>关键词</th>';
+  $('productTable').querySelector('tbody').innerHTML = '';
+}
+
+// 清理对比集合：移除在当前看板关键词范围内没有数据的产品（旧看板残留/分类切换后失效）
+function pruneSelectedProducts() {
+  if (!DATA || !DATA.records || !selectedProducts.length) return;
+  const scopeSet = new Set(boardScopeKws(activeBoard()));
+  const hasData = a => DATA.records.some(r => r.asin === a && scopeSet.has(r.kw));
+  const pruned = selectedProducts.filter(hasData);
+  if (pruned.length !== selectedProducts.length) {
+    selectedProducts = pruned;
+    const b = activeBoard();
+    // 对比集合清空后，若当前预览产品也无数据，自动回到默认（当前关键词最新月 Top1）
+    if (!pruned.length && (!previewAsin || !hasData(previewAsin))) {
+      productUserPicked = false;
+      syncDefaultProduct();
+      if (b) { b.preview = previewAsin || ''; b.productUserPicked = false; }
+    }
+    if (b) b.products = pruned.slice();
+    saveBoards();
+  }
+}
+
+function renderProductTrend() {
+  pruneSelectedProducts();
+  renderProductChips();
+  destroy('product');
+  const head = $('productHead'), stats = $('productStats');
+  const view = viewProducts();
+  if (!view.length) { head.innerHTML = ''; stats.innerHTML = ''; clearProductTable(); if ($('productLegend')) $('productLegend').innerHTML = ''; return; }
+
+  const months = DATA.meta.months;
+  const b = activeBoard();
+  const scopeKws = boardScopeKws(b);   // 只看当前看板绑定的关键词（含分类过滤），不混入其他看板数据
+  const scopeSet = new Set(scopeKws);
+  const idx = {};
+  DATA.records.forEach(r => {
+    if (!scopeSet.has(r.kw)) return;
+    if (!idx[r.asin]) idx[r.asin] = {};
+    idx[r.asin][r.kw + '|' + r.month] = r;
+  });
+  const findRow = (a, kw, m) => idx[a] ? idx[a][kw + '|' + m] : null;
+
+  // 产品卡：图片 + 品牌为主
+  head.innerHTML = view.map(a => {
+    const p = DATA.asins[a] || {};
+    return `<div style="display:flex;gap:12px;align-items:center;min-width:340px">
+      ${p.img ? `<img src="${p.img}" loading="lazy">` : '<div style="width:66px;height:66px"></div>'}
+      <div>
+        <div class="ptitle" style="font-size:15px">${p.brand || '品牌未知'}</div>
+        <div class="psub">${a} · ${esc(cleanTitle(p).slice(0, 60))} · <a class="asin-link" href="https://www.amazon.com/dp/${a}" target="_blank">亚马逊链接</a></div>
+      </div>
+    </div>`;
+  }).join('');
+
+  // 关键指标（以该产品份额最高的关键词为主）
+  stats.innerHTML = view.map(a => {
+    const kws = Object.keys(idx[a] || {}).map(k => k.split('|')[0]).filter((v, i, arr) => arr.indexOf(v) === i);
+    let best = null;
+    kws.forEach(kw => months.forEach(m => {
+      const r = findRow(a, kw, m);
+      if (r && (!best || r.organic > best.organic)) best = r;
+    }));
+    const mainKw = best ? best.kw : null;
+    const withData = mainKw ? months.filter(m => findRow(a, mainKw, m)) : [];
+    const firstMonth = withData.length ? withData[0] : null;
+    const last = mainKw ? findRow(a, mainKw, months[months.length - 1]) : null;
+    const first = firstMonth ? findRow(a, mainKw, firstMonth) : null;
+    const d = last && first && firstMonth !== months[months.length - 1] ? (last.organic - first.organic) * 100 : null;
+    const changeLabel = firstMonth ? `${firstMonth.slice(5)}月 → ${months[months.length - 1].slice(5)}月` : '4月 → 10月';
+    return `<div class="stat-group">
+      <div class="sg-title">${a}</div>
+      <div class="sg-items">
+        <div class="mini-stat"><b>${last ? pct(last.organic) : '-'}</b>最新月自然份额</div>
+        <div class="mini-stat"><b>${kws.length}</b>覆盖关键词</div>
+        <div class="mini-stat"><b>${best ? pct(best.organic) : '-'}</b>峰值 · ${best ? best.month.slice(5) + '月 ' + mainKw : ''}</div>
+        <div class="mini-stat"><b class="${d == null ? '' : (d >= 0 ? 'up' : 'down')}">${d == null ? '-' : (d > 0 ? '+' : '') + d.toFixed(2) + 'pp'}</b>首末变化 ${changeLabel}</div>
+      </div>
+    </div>`;
+  }).join('');
+
+  // 折线图：产品 × 关键词 各一条线
+  const palette = ['#2b6cb0','#d64545','#2f9e6e','#dd6b20','#805ad5','#319795','#b7791f','#e53e3e','#38a169','#5a67d8','#ed8936','#9f7aea'];
+  const datasets = [];
+  view.forEach((a, pi) => {
+    const kws = Object.keys(idx[a] || {}).map(k => k.split('|')[0]).filter((v, i, arr) => arr.indexOf(v) === i);
+    kws.forEach((kw, ki) => {
+      const color = palette[(pi * 3 + ki) % palette.length];
+      datasets.push({
+        label: kws.length > 1 ? `${a} · ${kw}` : a,
+        asin: a, kw: kw,
+        data: months.map(m => { const r = findRow(a, kw, m); return r ? +(r.organic * 100).toFixed(3) : null; }),
+        borderColor: color, backgroundColor: color + '22',
+        borderWidth: 2, tension: .3, spanGaps: false, pointRadius: 3,
+      });
+    });
+  });
+  charts.product = new Chart($('productChart'), {
+    type: 'line',
+    data: { labels: months.map(m => m.slice(5) + '月'), datasets },
+    options: {
+      responsive: true, maintainAspectRatio: false, animation: false,
+      interaction: { mode: 'index', intersect: false },
+      plugins: {
+        legend: { display: false },
+        tooltip: { callbacks: { label: c => `${c.dataset.label}: ${c.parsed.y == null ? '未上榜' : c.parsed.y.toFixed(2) + '%'}` } }
+      },
+      scales: { y: { beginAtZero: true, ticks: { callback: v => v + '%' }, title: { display: true, text: '自然流量份额' } } }
+    }
+  });
+  renderProductLegend();
+
+  // 数据表：产品 × 关键词 × 每月份额（附排名）
+  $('productTableHead').innerHTML = '<th>产品</th><th>关键词</th>' + months.map(m => `<th>${m.slice(5)}月</th>`).join('');
+  const rowsHtml = [];
+  view.forEach(a => {
+    const kws = Object.keys(idx[a] || {}).map(k => k.split('|')[0]).filter((v, i, arr) => arr.indexOf(v) === i);
+    kws.forEach(kw => {
+      const cells = months.map(m => {
+        const r = findRow(a, kw, m);
+        return r ? `${pct(r.organic)}<small style="color:var(--muted)"> #${r.rank}</small>` : '<span class="nil">—</span>';
+      });
+      rowsHtml.push(`<tr><td><div class="tprod" data-asin="${a}">${productImg(DATA.asins[a] || {}, 'timg')}<div><b>${esc((DATA.asins[a] || {}).brand || '品牌未知')}</b><br><span class="asin-brand">${a}</span></div></div></td><td>${kw}</td>${cells.map(c => `<td>${c}</td>`).join('')}</tr>`);
+    });
+  });
+  const pBody = $('productTable').querySelector('tbody');
+  pBody.innerHTML = rowsHtml.join('');
+  pBody.querySelectorAll('.tprod[data-asin]').forEach(el => attachHoverPreview(el, el.dataset.asin, ''));
+}
+
+// 产品趋势图例：图片 + 品牌 + ASIN（+关键词），点击切换曲线显隐
+function renderProductLegend() {
+  const box = $('productLegend');
+  if (!box) return;
+  if (!charts.product) { box.innerHTML = ''; return; }
+  box.innerHTML = charts.product.data.datasets.map((ds, i) => {
+    const a = ds.asin || ds.label;
+    const p = DATA.asins[a] || {};
+    return `<div class="legend-item" data-i="${i}" title="${esc(p.title || a)}">
+      <span class="legend-swatch" style="background:${ds.borderColor}"></span>
+      ${p.img ? `<img src="${p.img}" loading="lazy">` : ''}
+      <span class="legend-txt">
+        <span class="legend-brand">${p.brand || '品牌未知'}</span><br>
+        <span class="legend-asin">${a}${ds.kw ? ' · ' + (ds.kw.length > 16 ? ds.kw.slice(0, 16) + '…' : ds.kw) : ''}</span>
+      </span>
+    </div>`;
+  }).join('');
+  box.querySelectorAll('.legend-item').forEach(el => {
+    el.onclick = () => {
+      const i = +el.dataset.i;
+      const ds = charts.product.data.datasets[i];
+      ds.hidden = !ds.hidden;
+      el.classList.toggle('off', !!ds.hidden);
+      charts.product.update('none');
+    };
+    el.onmouseenter = () => legendHover(charts.product, +el.dataset.i);
+    el.onmouseleave = () => legendUnhover(charts.product);
+    const ds = charts.product.data.datasets[+el.dataset.i];
+    attachHoverPreview(el, ds.asin || ds.label, ds.kw);
+  });
+}
+
+function destroy(name) { if (charts[name]) { charts[name].destroy(); delete charts[name]; } }
+
+function renderTrend() {
+  destroy('trend');
+  const kw = $('selKeyword').value;
+  const metric = $('selMetric').value;
+  const topN = parseInt($('selTop').value);
+  const months = DATA.meta.months;
+  const lastRows = getRows(kw, months[months.length - 1]).slice(0, topN);
+  const colors = ['#2b6cb0','#d64545','#2f9e6e','#dd6b20','#805ad5','#319795','#b7791f','#e53e3e','#38a169','#5a67d8'];
+  const isShare = ['organic','sp','total','brand','video'].includes(metric);
+  const isOrders = metric === 'orders';
+  const datasets = lastRows.map((r, i) => {
+    const values = months.map(m => {
+      const row = getRows(kw, m).find(x => x.asin === r.asin);
+      if (!row) return null;
+      if (isShare) return row[metric] * 100;
+      if (isOrders) return ordersNum(row.orders);   // "3,000+"/"<50" → 数值
+      if (metric === 'price') return priceOf(row);  // 月度价优先，实时价回退
+      return row[metric];
+    });
+    return {
+      label: r.asin,
+      data: values,
+      borderColor: colors[i % colors.length],
+      backgroundColor: colors[i % colors.length] + '22',
+      borderWidth: 2, tension: .3, spanGaps: true, pointRadius: 3,
+    };
+  });
+  const unit = isShare ? '%' : (metric === 'price' ? '$' : '');
+  const fmtVal = v => {
+    if (v == null) return '-';
+    if (isOrders) return Math.round(v).toLocaleString();
+    return v.toFixed(2) + unit;
+  };
+  charts.trend = new Chart($('trendChart'), {
+    type: 'line',
+    data: { labels: months.map(m => m.slice(5) + '月'), datasets },
+    options: {
+      responsive: true, maintainAspectRatio: false, animation: false,
+      interaction: { mode: 'index', intersect: false },
+      plugins: {
+        legend: { display: false },
+        tooltip: { callbacks: { label: c => `${c.dataset.label}: ${fmtVal(c.parsed.y)}` } }
+      },
+      scales: { y: { beginAtZero: true, ticks: { callback: v => isOrders ? Math.round(v).toLocaleString() : v + unit } } }
+    }
+  });
+  renderTrendLegend();
+}
+
+// 月销量数值化："3,000+" → 3000，"<50" → 50（SIF 显示的是区间，取数字部分作近似值）
+function ordersNum(v) {
+  if (v == null || v === '') return 0;
+  if (typeof v === 'number') return v;
+  const m = String(v).replace(/,/g, '').match(/(\d+)/);
+  return m ? parseInt(m[1], 10) : 0;
+}
+
+// 图例悬停聚焦：突出当前产品，其余曲线变淡（移开恢复）
+function legendHover(chart, idx) {
+  if (!chart) return;
+  chart.data.datasets.forEach((ds, i) => {
+    if (!ds._baseColor) ds._baseColor = ds.borderColor;
+    if (i === idx) {
+      ds.borderColor = ds._baseColor;
+      ds.borderWidth = 3;
+    } else {
+      ds.borderColor = ds._baseColor.length === 7 ? ds._baseColor + '26' : ds._baseColor;
+      ds.borderWidth = 1;
+    }
+  });
+  chart.update('none');
+}
+function legendUnhover(chart) {
+  if (!chart) return;
+  chart.data.datasets.forEach(ds => {
+    if (ds._baseColor) ds.borderColor = ds._baseColor;
+    ds.borderWidth = 2;
+  });
+  chart.update('none');
+}
+
+// ---------- 悬停大图预览（产品图片 + 品牌） ----------
+let hoverTimer = null;
+function hoverMeta(asin, kw) {
+  const months = DATA.meta.months;
+  const last = months[months.length - 1];
+  const kws = resolveKws(kw);
+  const rows = DATA.records.filter(r => r.asin === asin && (!kw || kws.includes(r.kw)));
+  if (!rows.length) return '';
+  const best = rows.slice().sort((a, b) => a.rank - b.rank)[0];
+  const lastRows = rows.filter(r => r.month === last).sort((a, b) => b.organic - a.organic);
+  const lr = lastRows[0];
+  const out = [];
+  if (lr) out.push(`${last.slice(5)}月 #${lr.rank} · 份额 ${(lr.organic * 100).toFixed(2)}%`);
+  out.push(`最佳 #${best.rank}（${best.month.slice(5)}月）`);
+  out.push(`覆盖 ${new Set(rows.map(r => r.kw)).size} 个关键词`);
+  return out.join('　');
+}
+function showHoverCard(asin, anchor, kw) {
+  const card = $('hoverCard');
+  if (!card || !DATA || !DATA.asins[asin]) return;
+  const p = DATA.asins[asin];
+  card.innerHTML = `
+    <div class="hc-img">${p.img ? `<img src="${p.img}" alt="">` : '<span style="color:#b9c2cf;font-size:12px">暂无图片</span>'}</div>
+    <div class="hc-brand">${esc(p.brand || '品牌未知')}</div>
+    <div class="hc-asin">${asin}</div>
+    <div class="hc-title">${esc(cleanTitle(p) || '')}</div>
+    <div class="hc-rank">${esc(hoverMeta(asin, kw))}</div>`;
+  const r = anchor.getBoundingClientRect();
+  card.classList.add('on');
+  const cw = card.offsetWidth, ch = card.offsetHeight;
+  let left = r.left - cw - 14;
+  if (left < 8) left = Math.min(r.right + 14, window.innerWidth - cw - 10);
+  let top = r.top + r.height / 2 - ch / 2;
+  top = Math.max(10, Math.min(top, window.innerHeight - ch - 10));
+  card.style.left = Math.round(left) + 'px';
+  card.style.top = Math.round(top) + 'px';
+}
+function hideHoverCard() {
+  clearTimeout(hoverTimer);
+  const card = $('hoverCard');
+  if (card) card.classList.remove('on');
+}
+// 给任意产品元素绑定「悬停 150ms 后弹出大图 + 品牌」
+function attachHoverPreview(el, asin, kw) {
+  if (!el || !asin) return;
+  el.addEventListener('mouseenter', () => {
+    clearTimeout(hoverTimer);
+    hoverTimer = setTimeout(() => showHoverCard(asin, el, kw), 150);
+  });
+  el.addEventListener('mouseleave', hideHoverCard);
+  el.addEventListener('click', hideHoverCard);
+}
+window.addEventListener('scroll', hideHoverCard, true);
+window.addEventListener('resize', hideHoverCard);
+
+function renderTrendLegend() {
+  const box = $('trendLegend');
+  if (!charts.trend) { box.innerHTML = ''; return; }
+  box.innerHTML = charts.trend.data.datasets.map((ds, i) => {
+    const asin = ds.label;
+    const p = DATA.asins[asin] || {};
+    const color = ds.borderColor;
+    return `<div class="legend-item" data-i="${i}" title="${p.title || asin}">
+      <span class="legend-swatch" style="background:${color}"></span>
+      ${p.img ? `<img src="${p.img}" loading="lazy">` : ''}
+      <span class="legend-txt">
+        <span class="legend-brand">${p.brand || '品牌未知'}</span><br>
+        <span class="legend-asin">${asin}</span>
+      </span>
+    </div>`;
+  }).join('');
+  box.querySelectorAll('.legend-item').forEach(el => {
+    el.onclick = () => {
+      const i = +el.dataset.i;
+      const ds = charts.trend.data.datasets[i];
+      ds.hidden = !ds.hidden;
+      el.classList.toggle('off', !!ds.hidden);
+      charts.trend.update('none');
+    };
+    el.onmouseenter = () => legendHover(charts.trend, +el.dataset.i);
+    el.onmouseleave = () => legendUnhover(charts.trend);
+    attachHoverPreview(el, charts.trend.data.datasets[+el.dataset.i].label, $('selKeyword').value);
+  });
+}
+
+function renderConcentration() {
+  destroy('conc');
+  const kw = $('selKeyword').value;
+  const months = DATA.meta.months;
+  const series = [1,5,20].map(n => ({
+    label: 'Top' + n,
+    data: months.map(m => {
+      const rows = getRows(kw, m).slice(0, n);
+      return rows.reduce((s, r) => s + (r.organic || 0), 0) * 100;
+    }),
+    borderColor: ['#d64545','#2b6cb0','#2f9e6e'][n===1?0:n===5?1:2],
+    borderWidth: 2, tension: .3, pointRadius: 3,
+  }));
+  charts.conc = new Chart($('concChart'), {
+    type: 'line',
+    data: { labels: months.map(m => m.slice(5)+'月'), datasets: series },
+    options: {
+      responsive: true, maintainAspectRatio: false, animation: false,
+      plugins: { legend: { position: 'bottom', labels: { boxWidth: 12 } },
+        tooltip: { callbacks: { label: c => `${c.dataset.label}: ${c.parsed.y.toFixed(2)}%` } } },
+      scales: { y: { beginAtZero: true, ticks: { callback: v => v + '%' } } }
+    }
+  });
+}
+
+function renderKeywordCompare() {
+  destroy('kw');
+  const month = $('selMonth') ? $('selMonth').value : DATA.meta.months[DATA.meta.months.length-1];
+  const b = activeBoard();
+  const kws = boardScopeKws(b);   // 只看当前看板绑定的关键词，不混入其他看板数据
+  const data = kws.map(k => {
+    const rows = getRows(k, month).slice(0,5);
+    return rows.reduce((s,r) => s + (r.organic||0), 0) * 100;
+  });
+  charts.kw = new Chart($('kwChart'), {
+    type: 'bar',
+    data: {
+      labels: kws.map(k => k.length > 22 ? k.slice(0,22)+'…' : k),
+      datasets: [{ label: 'Top5 自然份额', data, backgroundColor: kws.map((k,i)=>MATRIX_COLORS[i % MATRIX_COLORS.length]), borderRadius: 4 }]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false, animation: false, indexAxis: 'y',
+      plugins: { legend: { display: false }, tooltip: { callbacks: { label: c => c.parsed.x.toFixed(2)+'%' } } },
+      scales: { x: { beginAtZero: true, ticks: { callback: v => v+'%' } } }
+    }
+  });
+}
+
+function renderMonthTabs() {
+  const box = $('monthTabs');
+  box.innerHTML = '';
+  DATA.meta.months.forEach((m, i) => {
+    const d = document.createElement('div');
+    d.className = 'tab' + (i === DATA.meta.months.length-1 ? ' active' : '');
+    d.id = 'mtab_' + m;
+    d.textContent = m.slice(5) + '月';
+    d.onclick = () => {
+      document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+      d.classList.add('active');
+      renderDetail();
+      renderKeywordCompare();
+      syncStateFromUI();
+    };
+    box.appendChild(d);
+  });
+}
+
+// ---------- 竞争格局矩阵（月份 × Top10 产品卡片） ----------
+let matrixKeyword = '';     // 矩阵独立关键词（空则跟随全局）
+let matrixFocusAsin = '';   // 矩阵单产品聚焦
+
+// 矩阵配色：在 HSL 网格上做「最远点采样」，让任意两个产品颜色差异最大化
+// 距离用 CIELAB ΔE（比 RGB 更贴近人眼），所以不会出现"同色相稍深稍浅"的近似色
+function hsl2rgb(h, s, l) {
+  h = ((h % 360) + 360) % 360; s /= 100; l /= 100;
+  const c = (1 - Math.abs(2 * l - 1)) * s;
+  const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
+  const m = l - c / 2;
+  let r = 0, g = 0, b = 0;
+  if (h < 60) { r = c; g = x; }
+  else if (h < 120) { r = x; g = c; }
+  else if (h < 180) { g = c; b = x; }
+  else if (h < 240) { g = x; b = c; }
+  else if (h < 300) { r = x; b = c; }
+  else { r = c; b = x; }
+  return [(r + m) * 255, (g + m) * 255, (b + m) * 255];
+}
+function rgb2lab(rgb) {
+  const f = v => { v /= 255; return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+  const R = f(rgb[0]), G = f(rgb[1]), B = f(rgb[2]);
+  let X = (R * 0.4124 + G * 0.3576 + B * 0.1805) / 0.95047;
+  let Y = (R * 0.2126 + G * 0.7152 + B * 0.0722);
+  let Z = (R * 0.0193 + G * 0.1192 + B * 0.9505) / 1.08883;
+  const t = v => (v > 0.008856 ? Math.cbrt(v) : 7.787 * v + 16 / 116);
+  X = t(X); Y = t(Y); Z = t(Z);
+  return [116 * Y - 16, 500 * (X - Y), 200 * (Y - Z)];
+}
+const deltaE = (a, b) => Math.sqrt((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2);
+const MATRIX_PALETTE = (() => {
+  const cands = [];
+  for (let h = 0; h < 360; h += 4) {
+    for (const l of [92, 86, 80, 74]) {
+      for (const s of [78, 64, 50]) {
+        const rgb = hsl2rgb(h, s, l);
+        cands.push({ h, s, l, lab: rgb2lab(rgb) });
+      }
+    }
+  }
+  const chosen = [];
+  chosen.push(cands.find(c => c.h === 208 && c.l === 86 && c.s === 64) || cands[0]);
+  while (chosen.length < 48) {
+    let best = null, bestD = -1;
+    for (const c of cands) {
+      if (chosen.indexOf(c) >= 0) continue;
+      let min = Infinity;
+      for (const k of chosen) {
+        const d = deltaE(c.lab, k.lab);
+        if (d < min) min = d;
+        if (min <= bestD) break;
+      }
+      if (min > bestD) { bestD = min; best = c; }
+    }
+    if (!best) break;
+    chosen.push(best);
+  }
+  // 采样色直接使用：色相 / 明度 / 饱和度都参与区分，避免二次收敛把差异压平
+  return chosen.map(c => {
+    const bg = `hsl(${c.h}, ${c.s}%, ${c.l}%)`;
+    const accent = `hsl(${c.h}, ${Math.min(c.s + 14, 74)}%, ${Math.max(c.l - 46, 34)}%)`;
+    return { bg, accent };
+  });
+})();
+const MATRIX_COLORS = MATRIX_PALETTE.map(c => c.bg);
+// 每个关键词单独按出现顺序取色：始终使用分离度最高的前 N 个颜色，
+// 不会因为切换关键词后继续往后排而变挤（同一关键词内颜色稳定）
+const matrixColorCache = new Map();
+function matrixPaletteFor(kw) {
+  if (matrixColorCache.has(kw)) return matrixColorCache.get(kw);
+  const m = new Map();
+  DATA.meta.months.forEach(mo => {
+    getRows(kw, mo).slice().sort((a, b) => a.rank - b.rank).forEach(r => {
+      if (r.rank <= 10 && !m.has(r.asin)) m.set(r.asin, m.size % MATRIX_PALETTE.length);
+    });
+  });
+  matrixColorCache.set(kw, m);
+  return m;
+}
+function matrixColorOf(asin, kw) {
+  const m = matrixPaletteFor(kw);
+  const i = m.has(asin) ? m.get(asin) : 0;
+  return MATRIX_PALETTE[i];
+}
+function asinColor(asin, kw) { return matrixColorOf(asin, kw).bg; }
+
+// 该关键词全期自然份额汇总 Top10
+function topAsinsBySum(kw) {
+  const agg = {};
+  DATA.meta.months.forEach(mo => {
+    getRows(kw, mo).forEach(r => {
+      if (!agg[r.asin]) agg[r.asin] = { asin: r.asin, sum: 0, months: 0, best: 99 };
+      agg[r.asin].sum += r.organic || 0;
+      agg[r.asin].months += 1;
+      agg[r.asin].best = Math.min(agg[r.asin].best, r.rank || 99);
+    });
+  });
+  return Object.values(agg).sort((a, b) => b.sum - a.sum).slice(0, 10);
+}
+
+function renderMatrixTop(kw) {
+  const box = $('matrixTopAsins');
+  if (!box) return;
+  const top = topAsinsBySum(kw);
+  const months = DATA.meta.months;
+  const lm = months[months.length - 1];
+  box.innerHTML = top.map((t, i) => {
+    const p = DATA.asins[t.asin] || {};
+    // 最新月份的销量与价格（该词 × 最新月）
+    const lr = getRows(kw, lm).find(x => x.asin === t.asin);
+    const meta = lr ? `月销 ${lr.orders || '—'} · ${fmtPrice(lr)}` : '—';
+    return `<div class="top-asin ${t.asin === matrixFocusAsin ? 'active' : ''}" data-asin="${t.asin}" title="${esc(p.title || t.asin)}">
+      <span class="ta-rank">${i + 1}</span>
+      ${p.img ? `<img src="${p.img}" loading="lazy">` : '<div style="height:76px;background:#f5f7fa;border-radius:5px"></div>'}
+      <div class="ta-asin">${t.asin}</div>
+      <div class="ta-brand">${esc(p.brand || '品牌未知')}</div>
+      <div class="ta-meta">${esc(meta)}</div>
+      <div class="ta-share">累计 ${(t.sum * 100).toFixed(1)}%</div>
+    </div>`;
+  }).join('');
+  box.querySelectorAll('.top-asin').forEach(el => {
+    el.onclick = () => {
+      matrixFocusAsin = (matrixFocusAsin === el.dataset.asin) ? '' : el.dataset.asin;
+      renderCompetitionMatrix();
+    };
+    attachHoverPreview(el, el.dataset.asin, kw);
+  });
+}
+
+function renderSingleProductMatrix(kw, asin) {
+  const table = $('competitionTable');
+  table.className = 'single-matrix';
+  const p = DATA.asins[asin] || {};
+  const months = DATA.meta.months;
+  const rows = months.map((m, i) => {
+    const r = getRows(kw, m).find(x => x.asin === asin);
+    const prevM = i > 0 ? months[i - 1] : null;
+    const prev = prevM ? getRows(kw, prevM).find(x => x.asin === asin) : null;
+    let delta = '<span class="pill">—</span>';
+    if (r && prev) {
+      const diff = (r.organic || 0) - (prev.organic || 0);
+      const cls = diff > 0 ? 'delta-up' : diff < 0 ? 'delta-down' : '';
+      delta = `<span class="${cls}">${diff > 0 ? '+' : ''}${(diff * 100).toFixed(2)}pp</span>`;
+    } else if (r) delta = '<span class="pill">新进</span>';
+    const prod = r ? `<div class="sm-prod">${p.img ? `<img src="${p.img}" loading="lazy">` : ''}
+      <div><div style="font-family:monospace;font-size:11px">${asin}</div>
+      <div class="sm-brand">${esc(p.brand || '')}</div></div></div>` : '<span class="nil">本月未上榜</span>';
+    return `<tr>
+      <td>${m}</td><td>${prod}</td>
+      <td>${r ? '#' + r.rank : '—'}</td>
+      <td>${r ? pct(r.organic) : '—'}</td>
+      <td>${r ? pct(r.total) : '—'}</td>
+      <td>${r ? esc(r.orders || '—') : '—'}</td>
+      <td>${r ? fmtPrice(r) : '—'}</td>
+      <td>${delta}</td>
+    </tr>`;
+  }).join('');
+  table.innerHTML = `<thead><tr><th>月份</th><th>产品</th><th>排名</th><th>自然份额</th><th>合计份额</th><th>月销量</th><th>价格</th><th>环比</th></tr></thead><tbody>${rows}</tbody>`;
+}
+
+// ---------- 竞争格局结论（按关键词自动生成，随筛选联动） ----------
+function brandOf(asin) { const p = DATA.asins[asin] || {}; return p.brand || '未知品牌'; }
+function ppText(v, d) { return (v > 0 ? '+' : '') + (v * 100).toFixed(d == null ? 1 : d) + 'pp'; }
+function medianOf(arr) {
+  const a = arr.filter(x => typeof x === 'number' && !isNaN(x)).sort((x, y) => x - y);
+  if (!a.length) return 0;
+  const i = Math.floor(a.length / 2);
+  return a.length % 2 ? a[i] : (a[i - 1] + a[i]) / 2;
+}
+function top10Of(kw, month) {
+  return getRows(kw, month).filter(r => r.rank <= 10).sort((a, b) => a.rank - b.rank);
+}
+
+function renderInsight(kw, focusAsin) {
+  const listBox = $('insightList');
+  const kpiBox = $('insightKpis');
+  if (!listBox || !kpiBox) return;
+  const months = DATA.meta.months;
+  const label = $('insightKwLabel');
+  if (label) label.textContent = ' · ' + displayKwLabel(kw) + (focusAsin ? ' · ' + focusAsin : '');
+
+  const items = [];   // {tag, cls, html, plain}
+  const kpis = [];
+
+  if (focusAsin) {
+    // —— 单产品结论 ——
+    const p = DATA.asins[focusAsin] || {};
+    const series = months.map(m => {
+      const r = getRows(kw, m).find(x => x.asin === focusAsin);
+      return { month: m, r };
+    });
+    const inTop = series.filter(s => s.r && s.r.rank <= 10);
+    if (!inTop.length) {
+      listBox.innerHTML = '<div class="insight-empty">该产品在所选关键词下没有进入过 Top10，暂无结论。</div>';
+      kpiBox.innerHTML = '';
+      return;
+    }
+    const best = inTop.reduce((a, b) => (b.r.rank < a.r.rank ? b : a), inTop[0]);
+    const lastS = series[series.length - 1];
+    const prevS = series.length > 1 ? series[series.length - 2] : null;
+    const lastRow = lastS.r;
+    const chg = lastRow && prevS && prevS.r ? (lastRow.organic || 0) - (prevS.r.organic || 0) : null;
+    const top1Row = top10Of(kw, lastS.month).find(r => r.rank === 1);
+    const top2Row = top10Of(kw, lastS.month).find(r => r.rank === 2);
+    const gap = lastRow && top1Row ? (top1Row.organic || 0) - (lastRow.organic || 0) : null;
+    const lead = lastRow && gap != null && gap < 0.001 && top2Row ? (lastRow.organic || 0) - (top2Row.organic || 0) : null;
+
+    kpis.push({ label: '最新排名', value: lastRow ? '#' + lastRow.rank : '未上榜', sub: lastS.month });
+    kpis.push({ label: '最新自然份额', value: lastRow ? pct(lastRow.organic) : '—', sub: chg == null ? '无上月对比' : '环比 ' + ppText(chg) });
+    kpis.push({ label: '在榜月数', value: inTop.length + '/' + months.length, sub: '进入 Top10 的月份数' });
+    kpis.push({
+      label: lead != null ? '领先第二名' : '与榜首差距',
+      value: lead != null ? Math.abs(lead * 100).toFixed(1) + 'pp' : gap == null ? '—' : Math.abs(gap * 100).toFixed(1) + 'pp',
+      sub: lead != null ? '第二名 ' + (top2Row ? top2Row.asin : '') : top1Row ? '榜首 ' + top1Row.asin : ''
+    });
+
+    const rankPath = inTop.map(s => s.r.rank).join(' → ');
+    items.push({
+      tag: '位置', cls: '',
+      html: `<b>${esc(p.brand || '未知品牌')}</b> <span class="mono">${focusAsin}</span> 在 ${months.length} 个月中有 ${inTop.length} 个月进入 Top10，排名路径 ${rankPath}；最好成绩 <b>#${best.r.rank}</b>（${best.month}，${pct(best.r.organic)}）。`,
+      plain: `${p.brand || '未知品牌'} ${focusAsin} 在 ${months.length} 个月中有 ${inTop.length} 个月进入 Top10，最好成绩 #${best.r.rank}（${best.month}，${pct(best.r.organic)}）。`
+    });
+
+    if (lastRow && lastRow.rank > 10) {
+      const lastInTop = inTop[inTop.length - 1];
+      items.push({
+        tag: '跌榜', cls: 'risk',
+        html: `${lastS.month} 已跌出 Top10，当前 <b>#${lastRow.rank}</b>（${pct(lastRow.organic)}），环比 ${chg == null ? '—' : ppText(chg)}；最后一次在榜为 ${lastInTop.month}（#${lastInTop.r.rank}，${pct(lastInTop.r.organic)}）。<b>头部位置已被新进入者占据</b>，需关注流量是否被持续分流。`,
+        plain: `${lastS.month} 已跌出 Top10，当前 #${lastRow.rank}（${pct(lastRow.organic)}）。`
+      });
+    } else if (lastRow) {
+      const trendWord = chg == null ? '缺少上月数据' : chg > 0.002 ? `<span class="up">继续上升（${ppText(chg)}）</span>` : chg < -0.002 ? `<span class="down">出现回落（${ppText(chg)}）</span>` : '基本持平';
+      items.push({
+        tag: chg != null && chg < -0.002 ? '风险' : '走势',
+        cls: chg != null && chg < -0.002 ? 'risk' : 'swap',
+        html: `${lastS.month} 排名 <b>#${lastRow.rank}</b>、自然份额 <b>${pct(lastRow.organic)}</b>，环比 ${chg == null ? '—' : ppText(chg)}，${trendWord}；${lead != null ? `领先第二名 ${top2Row ? top2Row.asin : ''} <b>${ppText(lead)}</b>` : `与榜首 ${top1Row ? top1Row.asin : '—'} 相差 ${gap == null ? '—' : ppText(-gap)}`}，价格 $${(lastRow.price || 0).toFixed(2)}、评分 ${lastRow.rating || '-'}、评论 ${(lastRow.reviews || 0).toLocaleString()} 条。`,
+        plain: `${lastS.month} 排名 #${lastRow.rank}、自然份额 ${pct(lastRow.organic)}，环比 ${chg == null ? '—' : ppText(chg)}，${lead != null ? '领先第二名 ' + ppText(lead) : '与榜首相差 ' + (gap == null ? '—' : ppText(-gap))}。`
+      });
+    } else {
+      const lost = series.filter(s => s.r).slice(-1)[0];
+      items.push({
+        tag: '风险', cls: 'risk',
+        html: `该产品 ${lastS.month} 已不在榜单内，最后一次在榜为 ${lost ? lost.month + ' #' + lost.r.rank + '（' + pct(lost.r.organic) + '）' : '—'}，需要关注流量是否被新进入者分流。`,
+        plain: `该产品 ${lastS.month} 已不在榜单内。`
+      });
+    }
+  } else {
+    // —— 关键词整体结论 ——
+    const tops = {};
+    months.forEach(m => { tops[m] = top10Of(kw, m); });
+    const monthSum = m => tops[m].reduce((s, r) => s + (r.organic || 0), 0);
+    const sums = months.map(monthSum);
+    const lastM = months[months.length - 1];
+    const prevM = months.length > 1 ? months[months.length - 2] : null;
+    const lastSum = sums[sums.length - 1] || 0;
+    const minSum = Math.min.apply(null, sums), maxSum = Math.max.apply(null, sums);
+
+    // 常驻产品 / 品牌席位
+    const appear = {};
+    months.forEach(m => tops[m].forEach(r => { (appear[r.asin] = appear[r.asin] || []).push(m); }));
+    const resident = Object.keys(appear).filter(a => appear[a].length === months.length);
+    const residentBrandCnt = {};
+    resident.forEach(a => { const b = brandOf(a); residentBrandCnt[b] = (residentBrandCnt[b] || 0) + 1; });
+    const residentText = Object.keys(residentBrandCnt).sort((a, b) => residentBrandCnt[b] - residentBrandCnt[a])
+      .map(b => `${esc(b)} ${residentBrandCnt[b]} 席`).join('、');
+
+    // 品牌份额首末月
+    const brandShare = m => {
+      const o = {};
+      tops[m].forEach(r => { const b = brandOf(r.asin); o[b] = (o[b] || 0) + (r.organic || 0); });
+      return o;
+    };
+    const bFirst = brandShare(months[0]), bLast = brandShare(lastM);
+    const brandNames = Array.from(new Set(Object.keys(bFirst).concat(Object.keys(bLast))));
+    const brandDelta = brandNames.map(b => ({ b, from: bFirst[b] || 0, to: bLast[b] || 0, d: (bLast[b] || 0) - (bFirst[b] || 0) }));
+    const fallers = brandDelta.filter(x => x.d < -0.01).sort((a, b) => a.d - b.d);
+    const risers = brandDelta.filter(x => x.d > 0.01).sort((a, b) => b.d - a.d);
+
+    // 榜首更替
+    const top1Seq = months.map(m => { const r = tops[m].find(x => x.rank === 1); return r ? { m, asin: r.asin, brand: brandOf(r.asin), organic: r.organic || 0 } : null; }).filter(Boolean);
+    const peak = top1Seq.reduce((a, b) => (b.organic > a.organic ? b : a), top1Seq[0] || { organic: 0 });
+    const distinctTop1 = new Set(top1Seq.map(x => x.asin)).size;
+    const lastTop1 = top1Seq[top1Seq.length - 1];
+    const prevTop1 = top1Seq.length > 1 ? top1Seq[top1Seq.length - 2] : null;
+
+    // 本月新面孔
+    const newFaces = prevM ? tops[lastM].filter(r => !tops[prevM].some(x => x.asin === r.asin)) : [];
+
+    // 本期最强新进入者（最近两个月首次进榜且直接站上高位）
+    let debut = null;
+    Object.keys(appear).forEach(a => {
+      const ms = appear[a];
+      if (ms.length !== 1) return;
+      if (ms[0] !== lastM && ms[0] !== prevM) return;
+      const row = tops[ms[0]].find(r => r.asin === a);
+      if (!row || (row.organic || 0) < 0.04) return;
+      if (!debut || row.organic > debut.row.organic) debut = { asin: a, month: ms[0], row };
+    });
+
+    // 份额增长最快的产品（仅统计首次进榜名次在 #4 之后、最新月仍在榜的产品，避免把长期第一算成黑马）
+    let fastest = null;
+    Object.keys(appear).forEach(a => {
+      const ms = appear[a];
+      if (ms.length < 2) return;
+      const firstRow = tops[ms[0]].find(r => r.asin === a);
+      const lastRow = tops[ms[ms.length - 1]].find(r => r.asin === a);
+      if (!lastRow || lastRow.month !== lastM) return;
+      if (firstRow.rank < 4) return;
+      const d = (lastRow.organic || 0) - (firstRow.organic || 0);
+      if (!fastest || d > fastest.d) fastest = { asin: a, d, from: firstRow, to: lastRow };
+    });
+
+    kpis.push({ label: 'Top10 份额合计', value: pct(lastSum), sub: `${months.length} 个月区间 ${(minSum * 100).toFixed(0)}%–${(maxSum * 100).toFixed(0)}%` });
+    kpis.push({ label: '常驻 Top10 产品', value: resident.length + '/10', sub: `${months.length} 个月连续在榜` });
+    kpis.push({ label: lastM + ' 新面孔', value: String(newFaces.length), sub: prevM ? `较 ${prevM} 新进前十` : '首月无对比' });
+    kpis.push({ label: '榜首单月最高份额', value: pct(peak.organic), sub: `${peak.m || ''} · ${esc(peak.brand || '')}` });
+
+    // 1. 头部集中度
+    const lastShareRounded = Math.round(lastSum * 100);
+    const residentWord = resident.length >= 5 ? '头部结构整体稳定' : resident.length >= 3 ? '头部有稳定基本盘，但边缘席位仍在换人' : '榜单每月都在换人，头部尚未固化';
+    items.push({
+      tag: '格局', cls: '',
+      html: `近 ${months.length} 个月 Top10 自然份额合计稳定在 <b>${(minSum * 100).toFixed(0)}%–${(maxSum * 100).toFixed(0)}%</b>（${lastM} 为 ${pct(lastSum)}），头部只占约 ${lastShareRounded}% 的流量，其余 ${100 - lastShareRounded}% 分散在 11 名之后的长尾，<b>尚未形成垄断型格局</b>。${
+        resident.length >= 3
+          ? `${months.length} 个月全部留在 Top10 的常驻产品有 ${resident.length} 个（${residentText}），${residentWord}。`
+          : `每月榜单都在换人，头部尚未固化，新进入者容易获得席位。`
+      }`,
+      plain: `近 ${months.length} 个月 Top10 自然份额合计 ${(minSum * 100).toFixed(0)}%–${(maxSum * 100).toFixed(0)}%，${lastM} 为 ${pct(lastSum)}，头部仅占约 ${lastShareRounded}%，其余流量分散在长尾。常驻 Top10 产品 ${resident.length} 个。`
+    });
+
+    // 2. 品牌换手
+    const shareMove = (b, from, to) => {
+      if (from < 0.001 && to > 0) return `<b>${esc(b)}</b> 从榜外新进，${lastM} 合计 <span class="up">${pct(to)}</span>`;
+      if (to < 0.001 && from > 0) return `<b>${esc(b)}</b> 已跌出前十（此前合计 ${pct(from)}）`;
+      return `<b>${esc(b)}</b> 份额由 ${pct(from)} 变为 ${pct(to)}（<span class="${to > from ? 'up' : 'down'}">${ppText(to - from)}</span>）`;
+    };
+    const subMove = (b, from, to) => to < 0.001 ? `${esc(b)} ${pct(from)}→榜外` : from < 0.001 ? `${esc(b)} 榜外→${pct(to)}` : `${esc(b)} ${pct(from)}→${pct(to)}`;
+    if (fallers.length || risers.length) {
+      const f = fallers[0], r = risers[0];
+      const maxMove = Math.max(f ? Math.abs(f.d) : 0, r ? Math.abs(r.d) : 0);
+      const tone = maxMove >= 0.03
+        ? '头部席位正从老牌向新锐转移，跟品或差异化的窗口期已经打开。'
+        : '品牌份额只是小幅流动，现有格局尚未被打破。';
+      items.push({
+        tag: '换手', cls: 'swap',
+        html: `品牌层面正在换手：${f ? shareMove(f.b, f.from, f.to) : '无明显下滑品牌'}${
+          f && fallers.length > 1 ? `、${subMove(fallers[1].b, fallers[1].from, fallers[1].to)}` : ''
+        }；${r ? '同期 ' + shareMove(r.b, r.from, r.to) : '暂无品牌明显上升'}${
+          risers.length > 1 ? `、${subMove(risers[1].b, risers[1].from, risers[1].to)}` : ''
+        }。${tone}`,
+        plain: `品牌换手：${f ? f.b + ' ' + pct(f.from) + ' → ' + pct(f.to) : '—'}；${r ? r.b + ' ' + pct(r.from) + ' → ' + pct(r.to) : '—'}。`
+      });
+    }
+
+    // 3. 黑马 / 新进入者
+    if (fastest && fastest.d >= 0.02) {
+      const gapRank = fastest.from.rank - fastest.to.rank;
+      items.push({
+        tag: '黑马', cls: 'chance',
+        html: `份额增长最快的是 <b>${esc(brandOf(fastest.asin))}</b> <span class="mono">${fastest.asin}</span>：${fastest.from.month} 进榜时仅 #${fastest.from.rank}（${pct(fastest.from.organic)}），到 ${fastest.to.month} 已到 <b>#${fastest.to.rank}</b>（${pct(fastest.to.organic)}），份额 <span class="up">${ppText(fastest.d)}</span>${gapRank > 0 ? `、排名前进 ${gapRank} 位` : ''}，是本期最值得对标的产品。`,
+        plain: `份额增长最快：${brandOf(fastest.asin)} ${fastest.asin}，${fastest.from.month} #${fastest.from.rank}（${pct(fastest.from.organic)}）→ ${fastest.to.month} #${fastest.to.rank}（${pct(fastest.to.organic)}）。`
+      });
+    } else if (debut) {
+      items.push({
+        tag: '新进入者', cls: 'chance',
+        html: `<b>${esc(brandOf(debut.asin))}</b> <span class="mono">${debut.asin}</span> 在 ${debut.month} 首次进入 Top10 就排到 <b>#${debut.row.rank}</b>（${pct(debut.row.organic)}），是本轮最强的新面孔。用不到一个月直接插进头部，说明该词的榜单位置并非固化，<b>新品靠单品爆发仍可快速起量</b>。`,
+        plain: `最强新进入者：${brandOf(debut.asin)} ${debut.asin}，${debut.month} 首次进榜 #${debut.row.rank}（${pct(debut.row.organic)}）。`
+      });
+    } else if (fastest && fastest.d > 0.008) {
+      items.push({
+        tag: '变化', cls: 'swap',
+        html: `榜单内部变化温和，份额提升最多的是 <b>${esc(brandOf(fastest.asin))}</b> <span class="mono">${fastest.asin}</span>（${pct(fastest.from.organic)} → ${pct(fastest.to.organic)}，<span class="up">${ppText(fastest.d)}</span>）。没有产品出现爆发式增长，说明现有玩家的位置主要靠长期积累维持。`,
+        plain: `份额提升最多：${brandOf(fastest.asin)} ${fastest.asin} ${pct(fastest.from.organic)}→${pct(fastest.to.organic)}。`
+      });
+    }
+
+    // 4. 榜首稳定性
+    if (lastTop1) {
+      const changed = prevTop1 && prevTop1.asin !== lastTop1.asin;
+      const reignCnt = {};
+      top1Seq.forEach(x => { reignCnt[x.asin] = (reignCnt[x.asin] || 0) + 1; });
+      const prevText = distinctTop1 === 1
+        ? `${lastTop1.asin}（${esc(lastTop1.brand)}）${months.length} 个月一直稳居榜首，是当前最稳的位置`
+        : prevTop1
+          ? (changed
+              ? `上期榜首 ${prevTop1.asin}（${esc(prevTop1.brand)}）已被 ${lastTop1.asin} 取代`
+              : `榜首仍为 ${lastTop1.asin}（${reignCnt[lastTop1.asin]} 个月居首），位置暂时稳固`)
+          : `${lastTop1.asin} 居首`;
+      // 曾经在位最久的榜首，若本月已跌出前十，单独点名
+      const reignAsin = Object.keys(reignCnt).sort((a, b) => reignCnt[b] - reignCnt[a])[0];
+      const reignInTop10 = tops[lastM].some(r => r.asin === reignAsin);
+      const dethroned = reignAsin && reignAsin !== lastTop1.asin && !reignInTop10
+        ? `曾 ${reignCnt[reignAsin]} 个月占据榜首的 ${reignAsin}（${esc(brandOf(reignAsin))}）本月已跌出前十，老链接的流量护城河并不牢靠。`
+        : '';
+      const stableTone = distinctTop1 === 1
+        ? `虽然榜首没有换人，但单月份额也只有 <b>${pct(peak.organic)}</b>（${peak.m}），第二梯队随时可能反超。`
+        : `单月榜首最高份额仅 <b>${pct(peak.organic)}</b>（${peak.m}），第一名也拿不到绝对流量，<b>排名波动是常态</b>，需按周跟踪而非按月。`;
+      items.push({
+        tag: '风险', cls: 'risk',
+        html: `${months.length} 个月里榜首共出现 ${distinctTop1} 个不同产品，${prevText}。${dethroned}${stableTone}`,
+        plain: `${months.length} 个月榜首出现 ${distinctTop1} 个不同产品，单月最高份额 ${pct(peak.organic)}（${peak.m}）。${dethroned}`
+      });
+    }
+
+    // 5. 入场门槛
+    const lastRows = tops[lastM];
+    if (lastRows.length) {
+      const prices = lastRows.map(priceOf).filter(x => x);
+      const ratings = lastRows.map(r => r.rating).filter(x => x);
+      if (prices.length && ratings.length) {
+      const sortedP = prices.slice().sort((a, b) => a - b);
+      const q = f => sortedP[Math.min(sortedP.length - 1, Math.floor((sortedP.length - 1) * f))];
+      const avgPrice = prices.length ? prices.reduce((a, b) => a + b, 0) / prices.length : 0;
+      const medRev = Math.round(medianOf(lastRows.map(r => r.reviews)));
+      const newText = newFaces.length
+        ? newFaces.map(r => `${r.asin}（${esc(brandOf(r.asin))}，#${r.rank}）`).join('、')
+        : '无';
+      items.push({
+        tag: '机会', cls: 'chance',
+        html: `入场门槛参考（${lastM} Top10）：均价 <b>$${avgPrice.toFixed(2)}</b>、主流价格带 $${q(0.25).toFixed(0)}–$${q(0.75).toFixed(0)}、评分 ${Math.min.apply(null, ratings).toFixed(1)}–${Math.max.apply(null, ratings).toFixed(1)}、评论中位数 ${medRev.toLocaleString()} 条。本月新进前十 ${newFaces.length} 个：${newText}。榜单换手快、头部份额低，<b>价格卡在 $${q(0.25).toFixed(0)}–$${q(0.75).toFixed(0)}、评分 ${Math.min.apply(null, ratings).toFixed(1)} 以上、有结构差异（抽拉/双层/可调节）</b>的新品仍有机会挤进前十。`,
+        plain: `${lastM} Top10 均价 $${avgPrice.toFixed(2)}，主流价格带 $${q(0.25).toFixed(0)}–$${q(0.75).toFixed(0)}，评论中位数 ${medRev}，新进前十：${newFaces.map(r => r.asin).join('、') || '无'}。`
+      });
+      }
+    }
+  }
+
+  kpiBox.innerHTML = kpis.map(k => `<div class="insight-kpi"><div class="label">${k.label}</div><div class="value">${k.value}</div><div class="sub">${k.sub || ''}</div></div>`).join('');
+  listBox.innerHTML = items.map(it => `<div class="insight-item ${it.cls || ''}"><span class="tag">${it.tag}</span><div>${it.html}</div></div>`).join('');
+  window.__insightPlain = kpis.map(k => `${k.label}：${k.value}`).join('\n') + '\n\n' + items.map(it => `[${it.tag}] ${it.plain}`).join('\n');
+}
+
+function renderCompetitionMatrix() {
+  hideHoverCard();
+  const table = $('competitionTable');
+  if (!table) return;
+  const kw = matrixKeyword || $('selKeyword').value;
+  const selM = $('selMatrixKeyword');
+  if (selM && [...selM.options].some(o => o.value === kw)) selM.value = kw;
+  renderMatrixTop(kw);
+  renderInsight(kw, matrixFocusAsin);
+  const btnAll = $('btnMatrixAll');
+  const hint = $('matrixModeHint');
+  if (matrixFocusAsin) {
+    if (btnAll) btnAll.style.display = 'inline-block';
+    if (hint) hint.textContent = '当前仅展示产品 ' + matrixFocusAsin + ' 的数据；再次点击该卡片或点「查看全部产品」恢复矩阵';
+    renderSingleProductMatrix(kw, matrixFocusAsin);
+    return;
+  }
+  if (btnAll) btnAll.style.display = 'none';
+  if (hint) hint.textContent = '点击顶部产品卡片，可只展示该产品的数据';
+  table.className = 'matrix-table';
+  const months = DATA.meta.months;
+  const RANKS = 10;
+  // 每个月一行：每个排名一个合并色块（图片 + ASIN + 月销 + 价格 + 自然流量盘）
+  const head = '<tr><th>月份</th>' + Array.from({ length: RANKS }, (_, i) => `<th>${i + 1}</th>`).join('') + '</tr>';
+  const fmtMonth = m => m.slice(0, 4) + '年<br>' + m.slice(5) + '月';
+  const body = months.map(m => {
+    const byRank = {};
+    getRows(kw, m).forEach(r => { if (r.rank <= RANKS) byRank[r.rank] = r; });
+    const cells = Array.from({ length: RANKS }, (_, i) => {
+      const r = byRank[i + 1];
+      if (!r) return '<td><div class="matrix-cell empty"></div></td>';
+      const p = DATA.asins[r.asin] || {};
+      const mc = matrixColorOf(r.asin, kw);
+      return `<td><div class="matrix-cell" style="background:${mc.bg};border-color:${mc.accent}" data-asin="${r.asin}" title="${esc(p.title || r.asin)}">
+        ${p.img ? `<img src="${p.img}" loading="lazy">` : '<div style="width:44px;height:44px"></div>'}
+        <div class="m-num">${r.asin}</div>
+        <div class="m-line">月销 ${esc(r.orders || '—')}</div>
+        <div class="m-price">${fmtPrice(r)}</div>
+        <div class="m-share">${pct(r.organic)}</div>
+      </div></td>`;
+    }).join('');
+    return `<tr><td class="month-cell mc-month"><div class="month-badge">${fmtMonth(m)}</div></td>${cells}</tr>`;
+  }).join('');
+  table.innerHTML = head + body;
+  table.querySelectorAll('.matrix-cell[data-asin]').forEach(el => {
+    el.onclick = () => renderAsin(el.dataset.asin);
+    // 悬停高亮：同一产品的所有格子同时描边，颜色相近时也能一眼认出来
+    el.onmouseenter = () => table.querySelectorAll(`.matrix-cell[data-asin="${el.dataset.asin}"]`).forEach(x => x.classList.add('same'));
+    el.onmouseleave = () => table.querySelectorAll('.matrix-cell.same').forEach(x => x.classList.remove('same'));
+    attachHoverPreview(el, el.dataset.asin, kw);
+  });
+}
+
+// 明细面板关键词：空值表示跟随全局关键词，选具体值时独立筛选
+function detailKeywordValue() {
+  const s = $('selDetailKeyword');
+  const v = s ? s.value : '';
+  if (v && (isAggKw(v) || DATA.meta.keywords.includes(v))) return v;
+  return $('selKeyword').value;
+}
+
+function renderDetail() {
+  const kw = detailKeywordValue();
+  const dl = $('detailKwLabel');
+  if (dl) dl.textContent = ' · ' + displayKwLabel(kw);
+  const active = document.querySelector('.tab.active');
+  const month = active ? active.id.replace('mtab_','') : DATA.meta.months[DATA.meta.months.length-1];
+  const idx = DATA.meta.months.indexOf(month);
+  const prevMonth = idx > 0 ? DATA.meta.months[idx-1] : null;
+  const rows = getRows(kw, month);
+  const tbody = $('detailTable').querySelector('tbody');
+  const maxOrg = Math.max(...rows.map(r => r.organic||0), 0.0001);
+  tbody.innerHTML = rows.map(r => {
+    const prev = prevMonth ? getRows(kw, prevMonth).find(x => x.asin === r.asin) : null;
+    let delta = '';
+    if (prev) {
+      const diff = (r.organic||0) - (prev.organic||0);
+      const cls = diff > 0 ? 'delta-up' : diff < 0 ? 'delta-down' : '';
+      delta = `<span class="${cls}">${diff>0?'+':''}${(diff*100).toFixed(2)}pp</span>`;
+    } else delta = '<span class="pill">新进</span>';
+    const mode = r.mode === 'natural_dominant' ? '<span class="pill">自然主导</span>'
+      : r.mode === 'ad_dominant' ? '<span class="pill hot">广告主导</span>'
+      : r.mode === 'mixed' ? '<span class="pill">混合</span>' : (r.mode||'');
+    const img = imgUrl(r.asin) ? `<img class="thumb" src="${imgUrl(r.asin)}" loading="lazy">` : '<div class="thumb"></div>';
+    return `<tr>
+      <td>${r.rank}</td><td data-hover-asin="${r.asin}">${img}</td>
+      <td data-hover-asin="${r.asin}"><a class="asin-link" href="https://www.amazon.com/dp/${r.asin}" target="_blank">${r.asin}</a><br><span class="asin-brand">${(DATA.asins[r.asin] || {}).brand || ''}</span></td>
+      <td>${pct(r.organic)}</td>
+      <td><span class="bar-bg"><span class="bar-fill" style="width:${(r.organic/maxOrg*100).toFixed(0)}%"></span></span></td>
+      <td>${delta}</td><td>${pct(r.sp)}</td><td>${pct(r.total)}</td>
+      <td>${fmtPrice(r)}</td><td>${esc(r.orders||'-')}</td><td>${r.rating||'-'}</td>
+      <td>${r.reviews||'-'}</td><td>${mode}</td>
+    </tr>`;
+  }).join('') || `<tr><td colspan="13" style="color:var(--muted);text-align:center;padding:18px">${esc(kw)} · ${month} 暂无数据</td></tr>`;
+  tbody.querySelectorAll('[data-hover-asin]').forEach(el => attachHoverPreview(el, el.dataset.hoverAsin, kw));
+}
+
+function renderAsin(asin, noScroll) {
+  asin = asin.trim().toUpperCase();
+  currentAsin = asin;
+  const rows = DATA.records.filter(r => r.asin === asin);
+  if (!rows.length) { toast('未找到该 ASIN 的数据，可通过「拉取最新数据」同步'); return; }
+  $('asinPanel').style.display = 'block';
+  const p = DATA.asins[asin] || {};
+  $('asinTitle').textContent = asin;
+  $('asinTitle').href = 'https://www.amazon.com/dp/' + asin;
+  $('asinSub').textContent = (p.title || '') + (p.brand ? ' · ' + p.brand : '');
+
+  const tbody = $('asinTable').querySelector('tbody');
+  tbody.innerHTML = rows.slice().sort((a,b)=> a.kw.localeCompare(b.kw) || a.month.localeCompare(b.month))
+    .map(r => `<tr><td>${r.kw}</td><td>${r.month}</td><td>${r.rank}</td><td>${pct(r.organic)}</td><td>${pct(r.total)}</td></tr>`).join('');
+
+  $('asinImgBox').innerHTML = p.img ? `<img src="${p.img}" style="width:110px;height:110px;object-fit:cover;border-radius:8px;border:1px solid var(--border)">` : '';
+
+  destroy('asinRank');
+  const kws = [...new Set(rows.map(r=>r.kw))];
+  const datasets = kws.map(k => ({
+    label: k.length>20?k.slice(0,20)+'…':k,
+    data: DATA.meta.months.map(m => { const r = rows.find(x=>x.kw===k&&x.month===m); return r ? r.rank : null; }),
+    borderWidth: 2, tension: .3, spanGaps: true, pointRadius: 3,
+  }));
+  charts.asinRank = new Chart($('asinRankChart'), {
+    type: 'line',
+    data: { labels: DATA.meta.months.map(m=>m.slice(5)+'月'), datasets },
+    options: {
+      responsive: true, maintainAspectRatio: false, animation: false,
+      plugins: { legend: { position:'bottom', labels:{boxWidth:12,font:{size:10}} },
+        title: { display:true, text:'排名变化（越低越好）', font:{size:12} } },
+      scales: { y: { reverse:true, beginAtZero:false, min:1, max:20, ticks:{stepSize:5} } }
+    }
+  });
+  syncStateFromUI();
+  if (!noScroll) setTimeout(() => $('asinPanel').scrollIntoView({behavior:'smooth', block:'start'}), 60);
+}
+
+// 分类筛选统一入口：顶部 + 竞争格局矩阵 + 月度明细内的分类下拉共用。
+// 改任意一个都同步三处并整页一致刷新（applyBoard 内部会 renderAll + renderDetail，
+// 只更新面板内容不重建容器，滚动位置保持，可就地筛选边看数据）。
+function setCategory(v) {
+  const b = activeBoard();
+  b.category = v || '';
+  b.keyword = ''; matrixKeyword = ''; matrixFocusAsin = '';
+  saveBoards();
+  populateCategorySelect(); populateKeywordSelect(); populateSubKeywordSelects();
+  applyBoard(b);
+  toast(b.category ? '已按分类「' + b.category + '」筛选，各数据表默认展示分类汇总' : '已显示全部分类汇总');
+}
+
+function bindEvents() {
+  CATEGORY_SELECT_IDS.forEach(id => {
+    const el = $(id);
+    if (el) el.onchange = () => setCategory(el.value);
+  });
+  // 分类新建/打标已在 renderCategoryChips / renderKeywordLib 渲染时绑定
+  $('selKeyword').onchange = () => { renderAll(); syncStateFromUI(); };
+  if ($('selDetailKeyword')) $('selDetailKeyword').onchange = () => {
+    renderDetail();
+    syncStateFromUI();
+  };
+  $('selMetric').onchange = () => { renderTrend(); syncStateFromUI(); };
+  $('selTop').onchange = () => { renderTrend(); syncStateFromUI(); };
+  $('selMatrixKeyword').onchange = () => {
+    matrixKeyword = $('selMatrixKeyword').value;
+    matrixFocusAsin = '';
+    renderCompetitionMatrix();
+  };
+  $('btnMatrixAll').onclick = () => { matrixFocusAsin = ''; renderCompetitionMatrix(); };
+  if ($('btnCopyInsight')) $('btnCopyInsight').onclick = () => {
+    const txt = window.__insightPlain || '';
+    if (!txt) return;
+    const done = () => toast('结论已复制到剪贴板');
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(txt).then(done).catch(() => fallbackCopy(txt, done));
+    } else fallbackCopy(txt, done);
+  };
+  function fallbackCopy(txt, cb) {
+    const ta = document.createElement('textarea');
+    ta.value = txt; ta.style.position = 'fixed'; ta.style.opacity = '0';
+    document.body.appendChild(ta); ta.select();
+    try { document.execCommand('copy'); cb(); } catch (e) { toast('复制失败，请手动选择文本'); }
+    document.body.removeChild(ta);
+  }
+  $('btnAsin').onclick = () => renderAsin($('inpAsin').value);
+  $('inpAsin').onkeydown = e => { if (e.key === 'Enter') renderAsin($('inpAsin').value); };
+  $('inpProductFilter').oninput = () => { populateProductSelect(); syncStateFromUI(); };
+  $('inpProductFilter').onkeydown = e => {
+    if (e.key === 'Escape') { e.preventDefault(); closeCombo(); }
+    else if (e.key === 'Enter') {
+      e.preventDefault();
+      const first = $('comboList') && $('comboList').querySelector('.pitem');
+      if (first) selectProduct(first.dataset.asin);
+    }
+  };
+  $('comboTrigger').onclick = e => { e.stopPropagation(); toggleCombo(); };
+  $('comboPop').onclick = e => e.stopPropagation();
+  document.addEventListener('click', e => {
+    const c = $('productPanel') && $('productPanel').querySelector('.pcombo');
+    if (c && !c.contains(e.target)) closeCombo();
+  });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') closeCombo(); });
+  $('selProduct').onchange = () => {
+    previewAsin = $('selProduct').value || '';
+    productUserPicked = true;
+    renderComboCurrent();
+    renderProductTrend();
+    syncStateFromUI();
+  };
+  $('btnAddProduct').onclick = () => addProduct(previewAsin || $('selProduct').value);
+  $('btnClearProducts').onclick = () => { selectedProducts = []; productUserPicked = true; renderProductTrend(); syncStateFromUI(); };
+  $('btnAsinToProduct').onclick = () => {
+    if (!currentAsin) return;
+    addProduct(currentAsin);
+    setTimeout(() => $('productPanel').scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
+  };
+  $('btnRecache').onclick = async () => {
+    const btn = $('btnRecache'); btn.disabled = true; btn.textContent = '刷新中…';
+    try {
+      const d = await loadData(true);
+      boot(d); toast('已从缓存重新载入数据');
+    } catch(e) { toast('刷新失败：' + e.message); }
+    btn.disabled = false; btn.textContent = '刷新数据';
+  };
+  // 刷新最新数据：走真实自动拉取（补齐词库里所有待取数词的缺失月份），而非仅生成下载链接
+  $('btnSync').onclick = () => autoUpdate(null);
+  $('btnQuickAdd').onclick = quickAdd;
+  if ($('btnImportKwExcel')) $('btnImportKwExcel').onclick = () => { const f = $('fileKwExcel'); if (f) { f.value = ''; f.click(); } };
+  if ($('fileKwExcel')) $('fileKwExcel').onchange = e => { const f = e.target.files && e.target.files[0]; if (f) importKwExcel(f); };
+  if ($('btnKwLib')) $('btnKwLib').onclick = () => {
+    const p = $('kwLibPanel');
+    const open = p.style.display !== 'block';
+    p.style.display = open ? 'block' : 'none';
+    if (open) {
+      renderKeywordLib();
+      p.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      setTimeout(() => { const q = $('inpQuickKw'); if (q) q.focus(); }, 260);
+    }
+  };
+  if ($('btnKwLibClose')) $('btnKwLibClose').onclick = () => { $('kwLibPanel').style.display = 'none'; };
+  $('inpQuickKw').onkeydown = e => {
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); quickAdd(); }
+    else if (e.key === 'Escape') { $('inpQuickKw').value = ''; }
+  };
+  if ($('btnScanImport')) $('btnScanImport').onclick = scanImport;
+  if ($('btnCopyLinks')) $('btnCopyLinks').onclick = copyWebfetchLinks;
+  if ($('btnClearWebfetch')) $('btnClearWebfetch').onclick = clearWebfetch;
+  if ($('fileExcelInput')) $('fileExcelInput').onchange = e => {
+    importExcelFiles(e.target.files);
+    e.target.value = '';
+  };
+}
+
+(async () => {
+  try { boot(await loadData(false)); }
+  catch(e) { $('loading').innerHTML = '数据加载失败：' + e.message + '<br><small>请通过本地服务打开看板</small>'; }
+  resumeAfWatch();   // 刷新页面后自动接上后台正在进行的拉取
+})();
+</script>
+</body>
+</html>

@@ -130,6 +130,17 @@ export function localDateKey(date: Date) {
   return `${year}-${month}-${day}`
 }
 
+/** 借期快捷选项（天），页面与飞书保持一致 */
+export const LOAN_TERM_DAYS = [1, 7, 30] as const
+
+/** 以给定日期（YYYY-MM-DD）为基准加 N 天，返回 YYYY-MM-DD；支持手动微调后重新套用 */
+export function dateAfterDays(baseKey: string, days: number) {
+  const [year = 1970, month = 1, day = 1] = baseKey.split('-').map(Number)
+  const date = new Date(year, month - 1, day)
+  date.setDate(date.getDate() + days)
+  return localDateKey(date)
+}
+
 export function formatCurrency(value: number | undefined) {
   return new Intl.NumberFormat('zh-CN', {
     style: 'currency',
@@ -382,11 +393,14 @@ export const logColumns: TableColumnsType<AssetLoanLog> = withCellHierarchy([
 ])
 
 export const requestColumns: TableColumnsType<LoanRequest> = withCellHierarchy([
-  { title: '申请时间', dataIndex: 'requestedAt', key: 'requestedAt', width: 170 },
   { title: '资产编号', dataIndex: 'assetId', key: 'assetId', width: 140 },
   { title: '资产名称', dataIndex: 'assetName', key: 'assetName', width: 170 },
-  { title: '领用人', dataIndex: 'borrower', key: 'borrower', width: 110 },
+  { title: '序列号', dataIndex: 'serialNumber', key: 'serialNumber', width: 150 },
+  { title: '设备型号', dataIndex: 'brandModel', key: 'brandModel', width: 180 },
+  { title: 'CPU 性能', key: 'cpuScore', width: 126 },
+  { title: '借用人', dataIndex: 'borrower', key: 'borrower', width: 110 },
   { title: '预计归还', dataIndex: 'dueDate', key: 'dueDate', width: 115 },
+  { title: '申请时间', dataIndex: 'requestedAt', key: 'requestedAt', width: 170 },
   { title: '申请人', dataIndex: 'requestedBy', key: 'requestedBy', width: 110 },
   { title: '来源', key: 'source', width: 90 },
   { title: '状态', key: 'status', width: 100 },

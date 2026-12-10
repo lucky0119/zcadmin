@@ -30,7 +30,7 @@ import {
   sendCardToOpenId,
 } from './feishu.mjs'
 
-const DUE_DAY_OPTIONS = [7, 14, 30]
+const DUE_DAY_OPTIONS = [1, 7, 30]
 const DEFAULT_MAX_LIST_SIZE = 8
 const DEFAULT_DUE_DAYS = 7
 /** 单次展示的设备数量，取后台设置（1-20），默认 8 */
@@ -731,6 +731,12 @@ async function submitRequest(user, assetId, days) {
       id: `${Date.now()}-${randomBytes(4).toString('hex')}`,
       assetId: asset.id,
       assetName: asset.name,
+      // 审批表格展示用快照：资产后续变更不影响历史申请记录
+      serialNumber: typeof asset.serialNumber === 'string' ? asset.serialNumber : '',
+      brandModel: typeof asset.brandModel === 'string' && asset.brandModel.trim()
+        ? asset.brandModel.trim()
+        : [asset.brand, asset.model].filter((item) => typeof item === 'string' && item.trim()).join(' '),
+      cpu: typeof asset.cpu === 'string' ? asset.cpu : '',
       borrower: user.name,
       dueDate,
       requestedBy: user.username || `feishu:${user.openId}`,
